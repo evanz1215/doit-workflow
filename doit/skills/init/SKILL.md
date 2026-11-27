@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 | 設定 | 預設 | on | off |
 |---|---|---|---|
-| `commit` | on | 中風險以上每步做 `wip:` 檢查點 commit，完成後做交付 commit | 不做任何 commit，變更留在工作目錄，完成時列出改了哪些檔案 |
+| `commit` | on | 中風險以上每步做 `wip:` 檢查點 commit，完成後做交付 commit | 不做任何 commit，變更留在任務的 worktree（未 commit），完成時列出 worktree 路徑與改了哪些檔案 |
 | `pr` | off | 完成後 push 分支並開 PR（需要 remote 與 `gh`；需要 `commit=on`） | 只回報分支名稱，push 與 merge 由使用者自己做 |
 
 | 設定 | 預設 | 可用的值 |

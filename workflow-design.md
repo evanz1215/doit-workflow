@@ -1,6 +1,6 @@
 # AI Agent 開發工作流設計稿 v0.1
 
-> 日期：2026-11-08。狀態：v0.2 已實作（見 `doit/`）；v0.3 之後尚未實作。
+> 日期：2026-11-08。狀態：v0.2 已實作（見 `doit/`）；v0.3 之後尚未實作。v0.2.23 起是一個 session 一個任務、每個任務一個 git worktree，本文寫到 `.doit/ACTIVE` 與開分支的地方以第 0 節為準。
 > 依據：`market-workflows-comparison.md` 的市面調查，以及已拍板的設計決定（見第 1 節）。
 
 ## 0. 實作現況（v0.2，2026-11-11）
@@ -24,9 +24,12 @@
 | Greenfield 模式與慣例檔 | 尚未實作（v0.4） |
 | 一律 commit；有 CI 才開 PR | 由 `/doit:init` 設定：`commit` 預設開、`pr` 預設關，存在 `.doit/config.json` |
 | 階段回報 3–5 行 | 分層：例行階段一行、要使用者看的節點（釐清疑問、批准、交付、停下）用卡片；交付卡片是最後一則訊息，檢討併在卡片最後一行。階段 emoji 🧰🔍❓📝✋🔨🧪👀📦💡，規則在 SKILL.md「階段回報」 |
-| （設計稿沒有） | v0.2.10 新增 guard-dirty（PostToolUse，實作開始前 Bash 指令跑完工作目錄要乾淨，事後抓）；guard-commit 會解析 `bash\|sh\|zsh -c`、`pwsh -Command` 引號內的指令，並擋 `gh pr merge` |
+| （設計稿沒有） | v0.2.10 新增 guard-dirty（PostToolUse，實作開始前 Bash 指令跑完任務的 worktree 要乾淨，事後抓）；guard-commit 會解析 `bash\|sh\|zsh -c`、`pwsh -Command` 引號內的指令，並擋 `gh pr merge` |
+| 同一時間只有一個任務，`.doit/ACTIVE` 記目前任務檔名 | v0.2.23 起一個 session 一個任務：每個 session 用自己的指標 `.doit/sessions/<session id>` 指向任務檔，不同 session 可以各自開任務。`/clear` 或重開後 session id 會換新，用 `/doit:resume`（`log.js --claim <任務檔名>`）接手。`.doit/ACTIVE` 指向的舊任務照舊規則做完 |
+| 階段 0 要求工作目錄乾淨；階段 5 開分支，在主目錄改檔 | v0.2.23 起每個任務一個 git worktree：`log.js --new` 建任務時就建 worktree（`.doit/worktrees/<任務檔名>`）與分支，任務檔多 `worktree` 欄；改檔、測試、commit 都在 worktree 裡做。主目錄有未 commit 的變更不停下。做完不自動刪 worktree，交付卡片附 `git merge <分支>` 與 `git worktree remove <路徑>` |
+| hooks 對有 ACTIVE 任務的專案一律生效 | hooks 只管擁有任務的 session，沒有任務的 session 不受限。guard-edit 在「實作中」之前擋主目錄與任務 worktree 的檔，實作中只放行任務的 worktree；guard-commit 另外要求 commit 做在任務的 worktree；guard-stop 只看這個 session 自己的任務；session-start 列出所有未結束任務 |
 
-hooks 防的是流程漂移，不是刻意繞過。剩餘限制：用 Bash 改檔只在實作開始前（分支尚未建立）由 guard-dirty 事後抓到，指令已執行，確定是 agent 造成的才由 agent 還原，否則問使用者；實作開始後回到鎖定狀態時抓不到；實作開始前測試或 build 留下未被 gitignore 的產物、或使用者自己改的檔案也會被擋，不清掉就每次 Bash／PowerShell 呼叫都再擋，需使用者處理或加進 `.git/info/exclude`。`bash -lc` 等合寫旗標、pwsh 帶值的選項、`cmd /c git`、PowerShell `& git push`／`Start-Process git`、`eval`、腳本檔內呼叫 git、gh 帶值的選項（`gh --repo x pr merge`、`gh -R x pr merge`、`gh pr -R x merge`）、大寫 `GH pr merge` 擋不到。
+hooks 防的是流程漂移，不是刻意繞過。剩餘限制：用 Bash 改檔由 guard-dirty 事後抓，指令已執行；它只檢查擁有任務的 session 的任務 worktree，而且只在實作開始前（已批准，或鎖定狀態且還沒進過「實作中」），實作開始後回到鎖定狀態時抓不到；主目錄不檢查，所以 agent 在實作開始前用 Bash 改到主目錄的檔抓不到（主目錄可能有使用者自己的變更，分不出是誰改的）；worktree 裡安裝依賴或基準測試留下未被 gitignore 的產物會被擋，要使用者決定加進 `.gitignore` 或 `.git/info/exclude`。`/clear` 或重開 session 後 session id 會換新，任務在 `/doit:resume` 接手之前，新 session 不受 hooks 限制，只有 session-start 的提示。guard-commit 只檢查 `git commit` 的目標目錄（`-C` 與 hook 輸入的 `cwd`），不檢查 `push`／`merge` 指向哪裡；`--git-dir`、`--work-tree`、先 `cd` 回主目錄再 commit、`git -C` 給 Git Bash 形式路徑（`/c/Users/…`）或變數時判斷不了目標目錄（最後一種會被保守擋下）。`bash -lc` 等合寫旗標、pwsh 帶值的選項、`cmd /c git`、PowerShell `& git push`／`Start-Process git`、`eval`、腳本檔內呼叫 git、gh 帶值的選項（`gh --repo x pr merge`、`gh -R x pr merge`、`gh pr -R x merge`）、大寫 `GH pr merge` 擋不到。
 
 ## 1. 已拍板的決定
 
@@ -111,7 +114,7 @@ Greenfield 專案做完第一個任務後，後續任務自然落回 brownfield 
 
 ### 階段 0：前置檢查
 
-- 必須是 git repo，工作目錄乾淨（排除 `.doit/` 後 `git status --porcelain` 為空）。不乾淨就停，請使用者自己處理。
+- 必須是 git repo，工作目錄乾淨（排除 `.doit/` 後 `git status --porcelain` 為空）。不乾淨就停，請使用者自己處理。（實作現況見第 0 節：不要求乾淨，任務在自己的 worktree 做。）
 - 確認 `.doit/` 已在 `.git/info/exclude`；沒有就加。
 - 記下 base 分支與起始 SHA。所有「完整變更」的比較以起始 SHA 為基準。
 - 讀 `CLAUDE.md`、`AGENTS.md`、`README.md`、`CONTRIBUTING.md`，整理相關慣例。
@@ -119,7 +122,7 @@ Greenfield 專案做完第一個任務後，後續任務自然落回 brownfield 
 - 跑一次基準檢查（lint + 相關測試），記結果。
 - 執行任何指令前看副作用：會寫 DB、打外部服務、寄信、刪資料的只在確認是本機或測試環境時才跑。
 - 讀教訓檔：專案 `.doit/LESSONS.md`、全域 `~/.doit/LESSONS.md`，挑相關條目。
-- 檢查 `.doit/ACTIVE` 有沒有未完成任務；有就走接續流程（第 8 節）。
+- 檢查 `.doit/ACTIVE` 有沒有未完成任務；有就走接續流程（第 8 節）。（實作現況見第 0 節：改看這個 session 的指標 `.doit/sessions/<session id>`。）
 
 ### 階段 1：探索（只讀）
 
@@ -163,7 +166,7 @@ Greenfield 專案做完第一個任務後，後續任務自然落回 brownfield 
 
 ### 階段 5：實作
 
-- 開分支 `<type>/<kebab-name>`，type 為 feat / fix / refactor / test / perf / chore。
+- 開分支 `<type>/<kebab-name>`，type 為 feat / fix / refactor / test / perf / chore。（實作現況見第 0 節：分支與 worktree 在階段 0 建任務時就建好。）
 - 逐步做，每步做完跑該步的驗證。
 - 中高風險每步做一次檢查點 commit（訊息前綴 `wip:`），失敗可回退。
 - **高風險**：每步派一個 fresh `doit:implementer` subagent，只給該步的目標、相關檔案、驗證方式，不給整個對話。做完回報 diff 摘要與驗證結果。
@@ -236,7 +239,9 @@ Greenfield 專案做完第一個任務後，後續任務自然落回 brownfield 
 
 ```
 <repo>/.doit/            # 不進 git
-  ACTIVE                       # 目前任務檔名，一行
+  ACTIVE                       # 目前任務檔名，一行（實作現況：只剩舊任務用，見第 0 節）
+  sessions/<session id>        # 實作現況：每個 session 的指標，內容是任務檔名
+  worktrees/<任務檔名>/        # 實作現況：每個任務的 git worktree
   tasks/<YYYYMMDD>-<slug>.md   # 任務檔
   LESSONS.md                   # 專案教訓
 
@@ -281,9 +286,9 @@ base: main
 
 ## 8. 接續
 
-`/doit` 不帶參數，或任何時候 `/doit resume`：
+`/doit` 不帶參數，或任何時候 `/doit resume`（實作現況見第 0 節：讀這個 session 的指標，沒有就用 `--claim` 接手別的 session 留下的任務；檢查對象是任務的 worktree）：
 
-1. 讀 `ACTIVE`，找到狀態不是完成／中止的任務檔。
+1. 讀 `ACTIVE`（實作現況：這個 session 的指標），找到狀態不是完成／中止的任務檔。
 2. 檢查：目前在正確分支、起始 SHA 是 HEAD 的祖先、工作目錄狀態與紀錄相符。不符就回報差異，不自動修。
 3. 依「狀態」與「下一步」繼續。狀態是「待批准」時重新提交計畫，不能直接開工。
 
@@ -298,7 +303,7 @@ base: main
 | `PreToolUse` Bash | `git push` / `git merge` 前 | 任務未完成 → 擋下 |
 | `Stop` | agent 要結束回合 | 任務檔「下一步」欄為空或與狀態不符 → 擋下並要求先更新 |
 
-Hooks 是 plugin 內的 Node 腳本，只讀任務檔頂端欄位與工具參數，不呼叫模型。
+Hooks 是 plugin 內的 Node 腳本，只讀任務檔頂端欄位與工具參數，不呼叫模型。表中的「ACTIVE 任務」在實作現況是「這個 session 自己的任務」，各 hook 的實際行為見第 0 節。
 
 ## 10. Subagents
 

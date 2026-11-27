@@ -2,7 +2,7 @@
 
 把一個開發指令走完：探索 → 釐清 → 計畫落檔 → 使用者批准 → 實作 → 驗證 → 獨立審查 → commit → 檢討。出錯代價決定關卡數量：低風險走輕流程，中風險加計畫批准、每步一個 fresh implementer 實作（可用 `implementer=high` 關掉）、檢查點 commit 與獨立 reviewer，高風險再加送批准前的 plan-critic 計畫審查、實跑的 verifier 與瀏覽器 UI 實測。implementer 用的模型可以用 `implementer_model` 另外指定。
 
-三條硬規則由 hooks 強制，不靠 agent 自覺：計畫未批准不得改專案檔；完成門檻未過不得做交付 commit、push、merge；離開前必須寫明下一步。
+三條硬規則由 hooks 強制，不靠 agent 自覺：計畫未批准不得改專案檔（主目錄與任務 worktree 的檔都擋；實作中只能改任務的 worktree）；完成門檻未過不得做交付 commit、push、merge，commit 必須做在任務的 worktree；離開前必須寫明下一步。hooks 只管擁有任務的 session，沒有任務的 session 不受限。
 
 ## 安裝
 
@@ -21,14 +21,22 @@
 /doit:plan <需求>     把大需求拆成數個任務，寫成計畫檔；只規劃不實作
 /doit:qa <QA 回報>    診斷 QA 回報的問題：定位、重現、根因、修法與驗證方法；只診斷不修改
 /doit:retro [N|任務檔]  跨任務檢討（預設最近 10 個），提出教訓或流程調整，同意後才寫入
-/doit:resume         接續未完成任務
+/doit:resume         接續未完成任務；也用來接手別的 session 留下的任務
 /doit:status         看狀態、各階段耗時與計畫檔進度
-/doit:abort [原因]   中止（會先確認）
+/doit:abort [原因]   中止（會先確認）；自己沒有任務時可接手別的 session 留下的任務再中止
 /doit:init           設定：commit=on|off（預設 on）、pr=on|off（預設 off）、
                      implementer=medium|high（預設 medium）、implementer_model=inherit|fable|opus|sonnet|haiku（預設 inherit）
 ```
 
-任務狀態放在目標專案的 `.doit/`，由 `tools/log.js` 寫入，不進 git。`.doit/archive/` 是使用者手動搬舊任務檔進去的資料夾，doit 不會自動寫入。
+任務狀態放在目標專案主目錄的 `.doit/`，由 `tools/log.js` 寫入，不進 git。`.doit/archive/` 是使用者手動搬舊任務檔進去的資料夾，doit 不會自動寫入。
+
+一個 session 一個任務、每個任務一個 git worktree：
+
+- `/doit:go` 建任務時在 `.doit/worktrees/<任務檔名>` 建立這個任務自己的 worktree 與分支，改檔、跑測試、commit 都在裡面做，主目錄不動。主目錄有未 commit 的變更也能開任務：worktree 從 HEAD 建立，不含那些變更。
+- 不同 session 可以各自開任務，互不影響。
+- 任務做完 doit 不會自動刪 worktree。交付卡片會附 `git merge <分支>`（在主目錄執行）與 `git worktree remove <路徑>`，由使用者自己執行。
+- `/clear` 或重開 session 後 session id 會換新，用 `/doit:resume` 接手原本的任務；接手之前新 session 不受 hooks 限制，只有開 session 時的提示。
+- 0.2.22 以前建立、由 `.doit/ACTIVE` 指向的舊任務照舊規則做完（對所有 session 生效、在主目錄的分支上做）。退回舊版前要注意的事見 repo 根目錄 `README.md` 的「回退到舊版」。
 
 ## 需求
 
@@ -49,7 +57,7 @@ node doit/test/run-tests.js
 
 1. 安裝 plugin（見上）。
 2. 準備一個小的 git repo 當沙盒（例如一個有 `npm test` 的 Node 專案，commit 乾淨），放在專案以外的暫存目錄。
-3. 在沙盒目錄執行一個任務，紀錄存成 jsonl：
+3. 在沙盒目錄執行一個任務，紀錄存成 jsonl（任務的改檔與 commit 會做在沙盒目錄下 `.doit/worktrees/<任務檔名>` 的 worktree，不在沙盒目錄本身的分支上）：
 
    ```
    claude -p "/doit:go <開發指令>" --output-format stream-json --verbose --permission-mode acceptEdits --allowedTools "Read" "Grep" "Glob" "Edit" "Write" "Agent" "Bash(git:*)" "Bash(npm test:*)" "Bash(node:*)" > run1.jsonl
