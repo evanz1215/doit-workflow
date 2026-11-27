@@ -23,20 +23,28 @@ function check(name, cond, extra) {
   }
 }
 
-function run(script, stdinObj, cwd) {
+// 不繼承執行測試的那個 session 的 id：預設移除（落到 nosession），需要時由呼叫端指定
+function envFor(session, extra) {
+  const env = { ...process.env, ...extra };
+  delete env.CLAUDE_CODE_SESSION_ID;
+  if (session) env.CLAUDE_CODE_SESSION_ID = session;
+  return env;
+}
+
+function run(script, stdinObj, cwd, session) {
   const r = spawnSync(process.execPath, [script], {
     input: JSON.stringify(stdinObj),
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, CLAUDE_PROJECT_DIR: cwd },
+    env: envFor(session, { CLAUDE_PROJECT_DIR: cwd }),
   });
   let json = null;
   try { json = r.stdout.trim() ? JSON.parse(r.stdout) : null; } catch { /* 非 JSON 輸出 */ }
   return { code: r.status, out: r.stdout, err: r.stderr, json };
 }
 
-function runLog(args, cwd) {
-  const r = spawnSync(process.execPath, [LOG, ...args], { cwd, encoding: 'utf8' });
+function runLog(args, cwd, session) {
+  const r = spawnSync(process.execPath, [LOG, ...args], { cwd, encoding: 'utf8', env: envFor(session) });
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 
@@ -66,7 +74,8 @@ const editEvent = (file) => ({ hook_event_name: 'PreToolUse', tool_name: 'Edit',
 const bashEvent = (command) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: tmp, tool_input: { command } });
 const stopEvent = (active) => ({ hook_event_name: 'Stop', cwd: tmp, stop_hook_active: !!active });
 const startEvent = () => ({ hook_event_name: 'SessionStart', cwd: tmp, source: 'startup' });
-const taskPath = () => path.join(tmp, STATE, 'tasks', fs.readFileSync(path.join(tmp, STATE, 'ACTIVE'), 'utf8').trim());
+const POINTER = path.join(tmp, STATE, 'sessions', 'nosession');
+const taskPath = () => path.join(tmp, STATE, 'tasks', fs.readFileSync(POINTER, 'utf8').trim());
 const taskText = () => fs.readFileSync(taskPath(), 'utf8');
 
 console.log('\n[1] 沒有任務時一律放行');
@@ -108,25 +117,27 @@ check('設定檔內容不合法時報錯', runLog(['--config'], tmp).code !== 0)
 fs.rmSync(cfgPath);
 const n = runLog(['--new', 'Add Paging', '--set', '類型=feat', '--set', 'base=main', '--set', '下一步=探索'], tmp);
 check('建立成功', n.code === 0, n.err);
-check('ACTIVE 存在', fs.existsSync(path.join(tmp, STATE, 'ACTIVE')));
+check('指標 .doit/sessions/nosession 存在，不再寫 ACTIVE', fs.existsSync(POINTER) && !fs.existsSync(path.join(tmp, STATE, 'ACTIVE')));
+// hooks 這一步還沒改，仍靠「尚未建立」判斷有沒有開分支
+runLog(['--set', '分支=尚未建立'], tmp);
 check('檔名含 slug', /-add-paging\.md$/.test(taskPath()), taskPath());
 const excl = fs.readFileSync(path.join(tmp, '.git', 'info', 'exclude'), 'utf8');
 check('.git/info/exclude 含 .doit/', excl.includes('.doit/'));
 const st = git(['status', '--porcelain'], tmp).stdout;
 check('git status 乾淨（任務檔被排除）', st.trim() === '', st);
 check('--new 重複會失敗', runLog(['--new', 'Add Paging'], tmp).code !== 0);
-const activeBefore = fs.readFileSync(path.join(tmp, STATE, 'ACTIVE'), 'utf8');
+const activeBefore = fs.readFileSync(POINTER, 'utf8');
 const np = runLog(['--new-plan', 'Big Feature'], tmp);
 const planFiles = fs.existsSync(path.join(tmp, STATE, 'plans')) ? fs.readdirSync(path.join(tmp, STATE, 'plans')) : [];
 check('--new-plan 建立計畫檔骨架', np.code === 0 && planFiles.length === 1 && /-big-feature\.md$/.test(planFiles[0]) && /## 任務清單/.test(fs.readFileSync(path.join(tmp, STATE, 'plans', planFiles[0] || 'x'), 'utf8')), np.err);
-check('--new-plan 不動 ACTIVE，計畫檔被 git 排除', fs.readFileSync(path.join(tmp, STATE, 'ACTIVE'), 'utf8') === activeBefore && git(['status', '--porcelain'], tmp).stdout.trim() === '');
+check('--new-plan 不動指標，計畫檔被 git 排除', fs.readFileSync(POINTER, 'utf8') === activeBefore && git(['status', '--porcelain'], tmp).stdout.trim() === '');
 check('--new-plan 重複會失敗', runLog(['--new-plan', 'Big Feature'], tmp).code !== 0);
 check('--new-plan 沒給 slug 被拒', runLog(['--new-plan'], tmp).code !== 0);
 const nr = runLog(['--new-report', 'Breakpoints Store'], tmp);
 const reportFiles = fs.existsSync(path.join(tmp, STATE, 'reports')) ? fs.readdirSync(path.join(tmp, STATE, 'reports')) : [];
 const reportText = reportFiles.length ? fs.readFileSync(path.join(tmp, STATE, 'reports', reportFiles[0]), 'utf8') : '';
 check('--new-report 建立報告骨架並記基準 SHA', nr.code === 0 && reportFiles.length === 1 && /-breakpoints-store\.md$/.test(reportFiles[0]) && /## 誰在用/.test(reportText) && /## 不確定的地方/.test(reportText) && /- 基準 SHA：[0-9a-f]{7,}/.test(reportText), nr.err);
-check('--new-report 不動 ACTIVE，報告被 git 排除', fs.readFileSync(path.join(tmp, STATE, 'ACTIVE'), 'utf8') === activeBefore && git(['status', '--porcelain'], tmp).stdout.trim() === '');
+check('--new-report 不動指標，報告被 git 排除', fs.readFileSync(POINTER, 'utf8') === activeBefore && git(['status', '--porcelain'], tmp).stdout.trim() === '');
 check('--new-report 重複會失敗、沒給 slug 被拒', runLog(['--new-report', 'Breakpoints Store'], tmp).code !== 0 && runLog(['--new-report'], tmp).code !== 0);
 check('任務檔以「## 紀錄」結尾且有建立行', /## 紀錄\n\[[\d\- :]+\] \[紀錄\] 任務建立\n$/.test(taskText()), JSON.stringify(taskText().slice(-80)));
 
@@ -551,6 +562,7 @@ dirtyTracked();
 check('沒有任務 → 放行', allowed(gd()));
 cleanTracked();
 runLog(['--new', 'dirty-check', '--set', '下一步=探索'], dt);
+runLog(['--set', '分支=尚未建立'], dt);
 check('探索中＋乾淨 → 放行', allowed(gd()));
 dirtyTracked();
 const gdTracked = gd();
@@ -586,6 +598,7 @@ check('分支已建立＋待使用者＋有變更 → 放行', allowed(gd()));
 runLog(['--close', '完成', '[紀錄] 門檻通過'], dt);
 check('已完成＋有變更 → 放行', allowed(gd()));
 runLog(['--new', 'dirty-auto', '--set', '等級=低', '--set', '無人看管=是', '--set', '下一步=x'], dt);
+runLog(['--set', '分支=尚未建立'], dt);
 check('無人看管＋低＋有變更 → 放行', allowed(gd()));
 runLog(['--set', '等級=中'], dt);
 check('無人看管＋中＋有變更 → block', blocked(gd()));
@@ -625,6 +638,152 @@ const timingHelpLine = help.out.split(/\r?\n/).find((l) => l.includes('--timing 
 check('--help 的 --timing [--all] 行寫明 archive 是使用者手動搬入、不會自動寫入', /手動搬入/.test(timingHelpLine) && /不會自動寫入/.test(timingHelpLine), timingHelpLine);
 check('--timing 沒有任務時失敗並提示 --all', runLog(['--timing'], tt).code !== 0);
 fs.rmSync(tt, { recursive: true, force: true });
+
+console.log('\n[14] 一個 session 一個任務、每個任務一個 worktree');
+const mkRepo = (prefix) => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  git(['init', '-q'], d);
+  git(['config', 'user.email', 'test@example.com'], d);
+  git(['config', 'user.name', 'test'], d);
+  fs.writeFileSync(path.join(d, 'README.md'), '# test\n');
+  git(['add', '.'], d);
+  git(['commit', '-q', '-m', 'init'], d);
+  return d;
+};
+const now = new Date();
+const day = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+const mt = mkRepo('doit-multi-');
+// git 自己看到的主目錄路徑（暫存目錄可能是短檔名或連結）
+const mtTop = git(['rev-parse', '--show-toplevel'], mt).stdout.trim();
+const tname = (slug) => `${day}-${slug}.md`;
+const ptr = (s, d = mt) => path.join(d, STATE, 'sessions', s);
+const ptrText = (s, d = mt) => (fs.existsSync(ptr(s, d)) ? fs.readFileSync(ptr(s, d), 'utf8').trim() : null);
+const tfile = (slug, d = mt) => path.join(d, STATE, 'tasks', tname(slug));
+const fieldOf = (file, k) => (fs.readFileSync(file, 'utf8').match(new RegExp(`^${k}: ?(.*)$`, 'm')) || [])[1];
+const field = (slug, k, d = mt) => fieldOf(tfile(slug, d), k);
+const wt = (slug, d = mt) => path.join(d, STATE, 'worktrees', `${day}-${slug}`);
+const branchOf = (dir) => git(['branch', '--show-current'], dir).stdout.trim();
+const hasBranch = (b, d = mt) => git(['branch', '--list', b], d).stdout.trim() !== '';
+const mtHead = git(['rev-parse', 'HEAD'], mt).stdout.trim();
+const mtBranch = branchOf(mt);
+
+// --new 中途失敗：分支已存在、worktree 目錄已存在
+git(['branch', 'fix/a'], mt);
+const nBranch = runLog(['--new', 'a', '--set', '類型=fix'], mt, 'A');
+check('--new 分支已存在 → 失敗，訊息含「換一個 slug」與 git branch -D fix/a', nBranch.code === 1 && nBranch.err.includes('換一個 slug') && nBranch.err.includes('git branch -D fix/a'), nBranch.err);
+check('--new 分支已存在 → 不留任務檔、指標與 worktree 目錄', !fs.existsSync(tfile('a')) && ptrText('A') === null && !fs.existsSync(wt('a')));
+git(['branch', '-D', 'fix/a'], mt);
+fs.mkdirSync(wt('w'), { recursive: true });
+const nDir = runLog(['--new', 'w'], mt, 'A');
+check('--new worktree 目錄已存在（空目錄）→ 失敗，訊息含「換一個 slug」與 git branch -D doit/w', nDir.code === 1 && nDir.err.includes('換一個 slug') && nDir.err.includes('git branch -D doit/w'), nDir.err);
+check('--new worktree 目錄已存在 → 不留任務檔、指標與分支，原目錄不動', !fs.existsSync(tfile('w')) && ptrText('A') === null && !hasBranch('doit/w') && fs.existsSync(wt('w')));
+fs.rmSync(wt('w'), { recursive: true, force: true });
+
+// --new 成功：兩個 session 各自建任務
+const nA = runLog(['--new', 'a', '--set', '類型=fix'], mt, 'A');
+check('A --new a --set 類型=fix 成功，輸出 worktree 絕對路徑與分支名', nA.code === 0 && nA.out.includes(`worktree: ${mtTop}/.doit/worktrees/${day}-a\n`) && nA.out.includes('分支: fix/a\n'), nA.out + nA.err);
+const nB = runLog(['--new', 'b'], mt, 'B');
+check('B --new b（不給類型、起始SHA）成功', nB.code === 0 && nB.out.includes('分支: doit/b\n'), nB.out + nB.err);
+check('各有自己的指標 .doit/sessions/A、B', ptrText('A') === tname('a') && ptrText('B') === tname('b'), `${ptrText('A')} ${ptrText('B')}`);
+check('worktree 在 .doit/worktrees/<日期>-<slug>，分支 fix/a 與 doit/b', branchOf(wt('a')) === 'fix/a' && branchOf(wt('b')) === 'doit/b', `${branchOf(wt('a'))} ${branchOf(wt('b'))}`);
+check('b 的起始SHA 是主目錄 HEAD、base 是主目錄目前分支', mtHead.length === 40 && field('b', '起始SHA') === mtHead && mtBranch !== '' && field('b', 'base') === mtBranch, `${field('b', '起始SHA')} ${field('b', 'base')}`);
+check('任務檔有 worktree 欄，分支欄是分支名', field('a', 'worktree') === `.doit/worktrees/${day}-a` && field('b', 'worktree') === `.doit/worktrees/${day}-b` && field('a', '分支') === 'fix/a' && field('b', '分支') === 'doit/b');
+check('主目錄 git status 乾淨', git(['status', '--porcelain'], mt).stdout.trim() === '', git(['status', '--porcelain'], mt).stdout);
+
+// --new 受阻：同一個 session 已有未結束任務
+const nA2 = runLog(['--new', 'a2'], mt, 'A');
+check('同 session 已有未結束任務 → --new 被拒，不留殘骸', nA2.code === 1 && nA2.err.includes(`已有進行中的任務 ${tname('a')}`) && !fs.existsSync(tfile('a2')) && !fs.existsSync(wt('a2')) && !hasBranch('doit/a2') && ptrText('A') === tname('a'), nA2.err);
+
+// log.js 只寫自己 session 的任務
+const sA = runLog(['--set', '下一步=x'], mt, 'A');
+check('A --set 下一步=x 只改 a 的任務檔', sA.code === 0 && field('a', '下一步') === 'x' && field('b', '下一步') === '', sA.err);
+const sC = runLog(['--set', '下一步=y'], mt, 'C');
+check('沒有任務的 C --set 失敗，a、b 不變', sC.code === 1 && sC.err.includes('沒有進行中的任務') && field('a', '下一步') === 'x' && field('b', '下一步') === '', sC.err);
+const shC = runLog(['--show'], mt, 'C');
+check('C --show 回「無進行中任務」並列出 a、b 可接手（檔名、狀態、worktree）', shC.code === 0 && shC.out.includes('無進行中任務') &&
+  shC.out.includes(`${tname('a')}（狀態「探索中」，worktree .doit/worktrees/${day}-a）`) && shC.out.includes(`${tname('b')}（狀態「探索中」，worktree .doit/worktrees/${day}-b）`), shC.out + shC.err);
+
+// 在 worktree 裡執行：讀寫主目錄的同一個 .doit/
+for (const a of ['--show', '--config', '--lessons', '--timing']) {
+  const m = runLog([a], mt, 'A');
+  const w = runLog([a], wt('a'), 'A');
+  check(`在 A 的 worktree 跑 ${a} 與在主目錄跑相同`, m.code === 0 && w.code === 0 && m.out !== '' && w.out === m.out, `主目錄：${m.out}${m.err}\nworktree：${w.out}${w.err}`);
+}
+check('在 worktree 跑 --show 顯示 a 的任務檔', runLog(['--show'], wt('a'), 'A').out.includes(`檔案: .doit/tasks/${tname('a')}\n`));
+const sW = runLog(['--set', '下一步=x2'], wt('a'), 'A');
+check('在 worktree 跑 --set 寫進主目錄的任務檔', sW.code === 0 && field('a', '下一步') === 'x2', sW.err);
+const pW = runLog(['--new-plan', 'p'], wt('a'), 'A');
+check('在 worktree 跑 --new-plan p 建在主目錄的 .doit/plans/', pW.code === 0 && fs.existsSync(path.join(mt, STATE, 'plans', tname('p'))), pW.err);
+check('跑完 worktree 裡沒有 .doit/ 目錄', !fs.existsSync(path.join(wt('a'), STATE)));
+
+// --claim：受阻（沒指定名稱、名稱不存在）、成功、受阻（自己已有任務）
+const cNone = runLog(['--claim'], mt, 'C');
+check('--claim 不帶名稱 → 失敗並列出可接手的任務檔名', cNone.code === 1 && cNone.err.includes(tname('a')) && cNone.err.includes(tname('b')) && ptrText('C') === null, cNone.err);
+const cBad = runLog(['--claim', 'nope.md'], mt, 'C');
+check('--claim 名稱不存在 → 失敗', cBad.code === 1 && cBad.err.includes('任務檔不存在：nope.md') && ptrText('C') === null, cBad.err);
+const cA = runLog(['--claim', tname('a')], mt, 'C');
+check('C --claim a 成功：指標改到 C，A 的指標刪掉', cA.code === 0 && ptrText('C') === tname('a') && ptrText('A') === null, cA.out + cA.err);
+check('接手後 C --show 顯示 a', runLog(['--show'], mt, 'C').out.includes(`檔案: .doit/tasks/${tname('a')}\n`));
+const sA2 = runLog(['--set', '下一步=z'], mt, 'A');
+check('接手後 A --set 失敗（A 已沒有任務），a 不變', sA2.code === 1 && field('a', '下一步') === 'x2', sA2.err);
+const cB = runLog(['--claim', tname('b')], mt, 'C');
+check('C 自己已有未結束任務 → --claim b 被拒，指標不變', cB.code === 1 && cB.err.includes(`已有進行中的任務 ${tname('a')}`) && ptrText('C') === tname('a') && ptrText('B') === tname('b'), cB.err);
+// --claim 中斷後接續：兩個指標指向同一個任務，重跑後只剩自己的
+fs.writeFileSync(ptr('A'), tname('a') + '\n');
+const cRe = runLog(['--claim', tname('a')], mt, 'A');
+check('兩個指標指向同一任務（接手中斷）→ A 重跑 --claim 後只剩 A 的指標', cRe.code === 0 && ptrText('A') === tname('a') && ptrText('C') === null, cRe.out + cRe.err);
+runLog(['--close', '中止', '[停止] 測試結束'], mt, 'B');
+const cClosed = runLog(['--claim', tname('b')], mt, 'C');
+check('--claim 已結束的任務 → 失敗', cClosed.code === 1 && cClosed.err.includes('任務已結束') && ptrText('C') === null && ptrText('B') === tname('b'), cClosed.err);
+
+// --new 中斷後接續：任務結束後指標仍在，改回待審查找得到；同 session 再 --new 換掉自己的舊指標
+const rB = runLog(['--set', '狀態=待審查', '--set', '下一步=修交付 commit 失敗'], mt, 'B');
+check('任務結束後同 session 把狀態改回待審查，寫進原任務', rB.code === 0 && field('b', '狀態') === '待審查' && ptrText('B') === tname('b'), rB.err);
+runLog(['--close', '完成', '[紀錄] 門檻通過'], mt, 'B');
+const nB2 = runLog(['--new', 'b2'], mt, 'B');
+check('自己的指標指向已結束任務 → --new 換掉舊指標', nB2.code === 0 && ptrText('B') === tname('b2') && field('b', '狀態') === '完成', nB2.err);
+
+// nosession：session id 不合法時落到固定鍵，對所有 session 生效、不能接手
+const nC = runLog(['--new', 'c'], mt, 'a/b');
+check('session id 不合法（a/b）→ 指標落到 .doit/sessions/nosession', nC.code === 0 && ptrText('nosession') === tname('c') && fs.readdirSync(path.join(mt, STATE, 'sessions')).sort().join(',') === 'A,B,nosession', nC.err);
+const cE = runLog(['--claim'], mt, 'E');
+check('可接手清單有 a、b2，沒有 nosession 的 c', cE.code === 1 && cE.err.includes(tname('a')) && cE.err.includes(tname('b2')) && !cE.err.includes(tname('c')), cE.err);
+const cNo = runLog(['--claim', tname('c')], mt, 'E');
+check('--claim nosession 任務被拒，指標不變', cNo.code === 1 && cNo.err.includes('不能接手') && ptrText('E') === null && ptrText('nosession') === tname('c'), cNo.err);
+check('nosession 任務對所有 session 生效：沒有任務的 E --show 顯示 c', runLog(['--show'], mt, 'E').out.includes(`檔案: .doit/tasks/${tname('c')}\n`));
+const nNo = runLog(['--new', 'c2'], mt);
+check('沒有 session id 的 --new 被既有的 nosession 任務擋', nNo.code === 1 && nNo.err.includes(`已有進行中的任務 ${tname('c')}`) && !fs.existsSync(tfile('c2')), nNo.err);
+const nE = runLog(['--new', 'e'], mt, 'E');
+check('有 session id 的 E 不被 nosession 任務擋，--set 作用在自己的任務', nE.code === 0 && ptrText('E') === tname('e') && runLog(['--set', '下一步=e1'], mt, 'E').code === 0 && field('e', '下一步') === 'e1' && field('c', '下一步') === '', nE.err);
+fs.rmSync(mt, { recursive: true, force: true });
+
+console.log('\n[15] 舊格式相容：.doit/ACTIVE 指向沒有 worktree 欄的任務');
+const lg = mkRepo('doit-legacy-');
+const oldTask = path.join(lg, STATE, 'tasks', 'old.md');
+fs.mkdirSync(path.dirname(oldTask), { recursive: true });
+fs.writeFileSync(oldTask, ['---', '狀態: 待批准', '等級: 中', '分支: 尚未建立', '下一步: 等批准', '---', '', '## 紀錄', '[2026-11-25 10:00:00] [紀錄] 任務建立', ''].join('\n'));
+const lgActive = path.join(lg, STATE, 'ACTIVE');
+fs.writeFileSync(lgActive, 'old.md\n');
+check('舊任務 hooks 照舊找得到（待批准 → guard-edit 擋）', denied(run(path.join(HOOKS, 'guard-edit.js'), { ...editEvent(path.join(lg, 'src', 'a.js')), cwd: lg }, lg)));
+const lS = runLog(['--set', '下一步=legacy'], lg);
+check('只有舊 ACTIVE 時 --set 寫得進舊任務', lS.code === 0 && fieldOf(oldTask, '下一步') === 'legacy', lS.err);
+const lSA = runLog(['--set', '下一步=fromA'], lg, 'A');
+check('舊任務對所有 session 生效：沒有自己任務的 A --set 寫進舊任務、--show 顯示它', lSA.code === 0 && fieldOf(oldTask, '下一步') === 'fromA' && runLog(['--show'], lg, 'A').out.includes('檔案: .doit/tasks/old.md\n'), lSA.err);
+const lC = runLog(['--claim', 'old.md'], lg, 'A');
+check('舊格式任務不能接手', lC.code === 1 && lC.err.includes('不能接手') && ptrText('A', lg) === null, lC.err);
+const lN0 = runLog(['--new', 'n0'], lg);
+check('沒有 session id 的 --new 被舊任務擋', lN0.code === 1 && lN0.err.includes('已有進行中的任務 old.md') && !fs.existsSync(tfile('n0', lg)), lN0.err);
+const lN1 = runLog(['--new', 'n1'], lg, 'A');
+check('舊任務存在時 A --new 仍成功，ACTIVE 檔與 sessions 目錄並存', lN1.code === 0 && fs.readFileSync(lgActive, 'utf8') === 'old.md\n' && ptrText('A', lg) === tname('n1') && git(['status', '--porcelain'], lg).stdout.trim() === '', lN1.err);
+runLog(['--set', '下一步=mine'], lg, 'A');
+check('並存時 A 的 --set 作用在 A 自己的任務', field('n1', '下一步', lg) === 'mine' && fieldOf(oldTask, '下一步') === 'fromA');
+runLog(['--close', '完成', '[紀錄] 門檻通過'], lg);
+const lR = runLog(['--set', '狀態=待審查', '--set', '下一步=修交付 commit 失敗'], lg);
+check('舊任務結束後仍可改回待審查', lR.code === 0 && fieldOf(oldTask, '狀態') === '待審查', lR.err);
+runLog(['--close', '完成', '[紀錄] 門檻通過'], lg);
+const lN2 = runLog(['--new', 'n2'], lg);
+check('沒有 CLAUDE_CODE_SESSION_ID 時 --new 建立 .doit/sessions/nosession', lN2.code === 0 && ptrText('nosession', lg) === tname('n2') && fs.existsSync(lgActive), lN2.err);
+fs.rmSync(lg, { recursive: true, force: true });
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(failures ? `\n${failures} 個失敗` : '\n全部通過');

@@ -4,11 +4,15 @@
 
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 // 狀態目錄放 repo 根目錄的 .doit/，不放 .claude/：Claude Code 把 .claude/ 視為敏感區，
 // 直接 Edit 會跳權限詢問。
 const WF_DIR = '.doit';
 const ACTIVE_FILE = 'ACTIVE';
+// 指標目錄不能叫 active：Windows／macOS 檔名不分大小寫，會和舊的 ACTIVE 檔撞名
+const SESSIONS_DIR = 'sessions';
+const NO_SESSION = 'nosession';
 // 全域教訓檔也不放 ~/.claude/（同樣是敏感區），改放 ~/.doit/
 const GLOBAL_LESSONS = path.join(require('os').homedir(), '.doit', 'LESSONS.md');
 
@@ -43,11 +47,12 @@ function normalize(p) {
   return String(p || '').replace(/\\/g, '/');
 }
 
-// 從 start 往上找到含 .doit/ACTIVE 或 .git 的目錄；找不到回 null
+// 從 start 往上找到含 .doit/ACTIVE、.doit/sessions 或 .git 的目錄；找不到回 null
 function findProjectRoot(start) {
   let dir = path.resolve(start || process.cwd());
   for (;;) {
     if (fs.existsSync(path.join(dir, WF_DIR, ACTIVE_FILE))) return dir;
+    if (fs.existsSync(path.join(dir, WF_DIR, SESSIONS_DIR))) return dir;
     if (fs.existsSync(path.join(dir, '.git'))) return dir;
     const parent = path.dirname(dir);
     if (parent === dir) return null;
@@ -73,12 +78,25 @@ function parseFrontmatter(text) {
   return { fields, headerEnd: i, lines };
 }
 
-// 讀目前任務；沒有 ACTIVE 或檔案不存在回 null
-function readActiveTask(root) {
-  if (!root) return null;
-  const activePath = path.join(wfDir(root), ACTIVE_FILE);
-  if (!fs.existsSync(activePath)) return null;
-  const name = fs.readFileSync(activePath, 'utf8').trim();
+// 主目錄（.doit/ 只放這裡）：worktree 裡執行也回主目錄；不是 git repo 時退回 findProjectRoot
+function mainRoot(cwd) {
+  try {
+    const out = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const m = out.match(/^worktree (.+)$/m);
+    if (m) return path.resolve(m[1].trim());
+  } catch { /* 不是 git repo 或 git 不可用 */ }
+  return findProjectRoot(cwd);
+}
+
+// session id 會拿來當檔名，不合法或取不到時用固定鍵
+function sessionKey(id) {
+  return /^[\w-]+$/.test(String(id || '')) ? String(id) : NO_SESSION;
+}
+
+// 讀指標檔（內容是任務檔名）指向的任務；指標或任務檔不存在回 null
+function readPointed(root, pointerPath) {
+  if (!root || !fs.existsSync(pointerPath)) return null;
+  const name = fs.readFileSync(pointerPath, 'utf8').trim();
   if (!name) return null;
   const taskPath = path.join(wfDir(root), 'tasks', name);
   if (!fs.existsSync(taskPath)) return null;
@@ -87,8 +105,38 @@ function readActiveTask(root) {
   return { name, taskPath, fields, headerEnd, lines, text };
 }
 
+function readPointer(root, key) {
+  return readPointed(root, path.join(wfDir(root || ''), SESSIONS_DIR, sessionKey(key)));
+}
+
 function isClosed(task) {
   return !task || CLOSED_STATUSES.includes(task.fields['狀態']);
+}
+
+// 找任務的順序：自己 session 的未結束任務 → nosession 的 → 舊 ACTIVE 的（後兩種對所有 session 生效）。
+// 都沒有未結束的就回自己的或舊 ACTIVE 的已結束任務（交付後還要看得到），再沒有回 null。
+function findTask(root, key) {
+  if (!root) return null;
+  const own = readPointer(root, key);
+  if (!isClosed(own)) return own;
+  const legacy = readPointed(root, path.join(wfDir(root), ACTIVE_FILE));
+  for (const t of [readPointer(root, NO_SESSION), legacy]) if (!isClosed(t)) return t;
+  return own || legacy;
+}
+
+// 不帶 session 的查法，給還沒改成依 session 判斷的 hooks 用
+function readActiveTask(root) {
+  return findTask(root, NO_SESSION);
+}
+
+// 所有指向未結束任務的指標
+function listOpenTasks(root) {
+  const dir = path.join(wfDir(root), SESSIONS_DIR);
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).sort()
+    .map((session) => ({ session, task: readPointer(root, session) }))
+    .filter((p) => !isClosed(p.task))
+    .map(({ session, task }) => ({ session, name: task.name, status: task.fields['狀態'], worktree: task.fields['worktree'] || '' }));
 }
 
 function isUnderWfDir(root, filePath) {
@@ -151,8 +199,9 @@ function nowStamp() {
 }
 
 module.exports = {
-  WF_DIR, ACTIVE_FILE, GLOBAL_LESSONS, STATUS, ALL_STATUSES, LOCKED_STATUSES, CLOSED_STATUSES, TIERS,
+  WF_DIR, ACTIVE_FILE, SESSIONS_DIR, NO_SESSION, GLOBAL_LESSONS, STATUS, ALL_STATUSES, LOCKED_STATUSES, CLOSED_STATUSES, TIERS,
   readStdinJson, normalize, findProjectRoot, wfDir, parseFrontmatter, readActiveTask,
+  mainRoot, sessionKey, readPointer, findTask, listOpenTasks,
   isClosed, isUnderWfDir, isOutsideProject, stripShellLiterals,
   denyPreToolUse, allow, blockStop, sessionContext, nowStamp,
 };

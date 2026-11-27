@@ -5,15 +5,19 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
+const { execSync, execFileSync } = require('child_process');
 const lib = require('../hooks/lib.js');
+
+const SESSION = lib.sessionKey(process.env.CLAUDE_CODE_SESSION_ID);
 
 const HELP = `log.js：doit 任務檔寫入工具
 
 用法：
-  node log.js --new <slug> [--set 欄位=值 ...]        建立任務檔與 ACTIVE（自動把 .doit/ 加進 .git/info/exclude）
+  node log.js --new <slug> [--set 欄位=值 ...]        建立 worktree（.doit/worktrees/<日期>-<slug>，分支 <類型>/<slug>，沒給類型用 doit/<slug>）、
+                                                       任務檔與這個 session 的指標 .doit/sessions/<session id>（自動把 .doit/ 加進 .git/info/exclude）
   node log.js [--set 欄位=值 ...] "[標籤] 文字" ...     追加紀錄行到「## 紀錄」小節、更新頂端欄位
-  node log.js --show                                   印出頂端欄位與檔案路徑
+  node log.js --show                                   印出這個 session 的任務頂端欄位與檔案路徑；沒有任務時列出其他 session 未結束、可接手的任務
+  node log.js --claim <任務檔名>                        把別的 session 未結束的任務接手到這個 session（不給名稱會列出可接手的任務）
   node log.js --timing [--all]                         從紀錄行時間戳算各階段耗時、每步耗時、審查輪數；--all 彙整 .doit/tasks 與 archive（使用者手動搬入，doit 不會自動寫入）下所有任務
   node log.js --close 完成|中止 ["[標籤] 文字"]         結束任務（狀態改為完成／中止）
   node log.js --lessons                                印出專案與全域教訓檔內容
@@ -25,6 +29,9 @@ const HELP = `log.js：doit 任務檔寫入工具
   node log.js --config <鍵>=<值> ...                    修改設定，寫進 .doit/config.json（鍵與值見下方「設定」）
   node log.js --ref [名稱]                              印出 plugin 內的參考檔或 skill 全文（Read 被權限擋下時用）；不給名稱就列出可用名稱
   node log.js --help                                   這份說明
+
+任務狀態只放在主目錄的 .doit/；在 worktree 裡執行也是讀寫主目錄的那一份。
+session id 取自環境變數 CLAUDE_CODE_SESSION_ID，取不到時用 nosession（對所有 session 生效）。
 
 參考檔（--ref）：名稱是檔名去掉 .md，例如 --ref tiering、--ref review；skill 用目錄名，例如 --ref go 印出主流程 SKILL.md。
 plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個指令不需要額外權限。
@@ -41,9 +48,10 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
   類型      feat | fix | refactor | test | perf | docs | chore
   計畫版本  整數
   批准      無 | v1「使用者原話」
-  分支      尚未建立 | <分支名>
-  base      base 分支
-  起始SHA   git rev-parse HEAD
+  分支      <分支名>（--new 建 worktree 時填；舊格式任務可能是「尚未建立」）
+  worktree  worktree 相對主目錄的路徑（--new 填，例如 .doit/worktrees/20261127-a；舊格式任務沒有這一欄）
+  base      base 分支（--new 沒給時填主目錄目前的分支）
+  起始SHA   worktree 的起點（--new 沒給時填主目錄的 HEAD）
   下一步    一句話，接續時第一件要做的事（Stop hook 檢查它不能為空）
             --set 狀態 改成不同的值（完成、中止除外）而同一次沒帶 --set 下一步=… 時，下一步會被清空；
             改狀態時請一起寫下一步
@@ -88,7 +96,8 @@ const DEFAULT_FIELDS = [
   ['類型', ''],
   ['計畫版本', '0'],
   ['批准', '無'],
-  ['分支', '尚未建立'],
+  ['分支', ''],
+  ['worktree', ''],
   ['base', ''],
   ['起始SHA', ''],
   ['下一步', ''],
@@ -155,6 +164,10 @@ function parseArgs(argv) {
       // 名稱可省略（列出可用名稱）；下一個參數是另一個選項時不吃掉它
       const next = argv[i + 1];
       out.ref = next && !next.startsWith('--') ? argv[++i] : '';
+    } else if (a === '--claim') {
+      // 名稱必填，但留到 main 才報錯：要先列出可接手的任務
+      const next = argv[i + 1];
+      out.claim = next && !next.startsWith('--') ? argv[++i] : '';
     } else if (a === '--hit') {
       out.hit = true;
     } else if (a === '--help' || a === '-h') {
@@ -424,8 +437,8 @@ function listTaskFiles(dir) {
 
 function timingCmd(root, all) {
   if (!all) {
-    const task = lib.readActiveTask(root);
-    if (!task) die(`沒有任務（${lib.WF_DIR}/ACTIVE 不存在或指向的檔案不存在）；看所有任務用 --timing --all`);
+    const task = lib.findTask(root, SESSION);
+    if (!task) die('沒有任務（這個 session 沒有任務指標，也沒有共用的任務）；看所有任務用 --timing --all');
     const t = timingOf(task.text);
     if (!t) die(`${task.name} 沒有帶時間戳的紀錄行`);
     printTiming(task.name, t);
@@ -481,9 +494,10 @@ function main() {
   // --ref 不需要專案根目錄：讀的是 plugin 自己的檔案
   if (args.ref !== undefined) { printRef(args.ref); return; }
 
-  const root = lib.findProjectRoot(process.cwd());
+  const root = lib.mainRoot(process.cwd());
   if (!root) die(`找不到專案根目錄（沒有 .git 也沒有 ${lib.WF_DIR}/ACTIVE）`);
   const dir = lib.wfDir(root);
+  const sessionsDir = path.join(dir, lib.SESSIONS_DIR);
 
   if (args.newPlan) { newDoc(root, args.newPlan, 'plans', '計畫檔', '計畫', ['- 狀態：草稿'], PLAN_SECTIONS); return; }
   if (args.newReport) { newDoc(root, args.newReport, 'reports', '報告', '報告', [`- 基準 SHA：${headSha(root)}`], REPORT_SECTIONS); return; }
@@ -495,17 +509,42 @@ function main() {
 
   if (args.new) {
     const slug = args.new.replace(/[^a-z0-9-]/gi, '-').toLowerCase();
-    const name = `${today()}-${slug}.md`;
+    const base = `${today()}-${slug}`;
+    const name = `${base}.md`;
     const taskPath = path.join(dir, 'tasks', name);
     if (fs.existsSync(taskPath)) die(`任務檔已存在：${name}`);
-    const cur = lib.readActiveTask(root);
+    // 有 session id 的呼叫者只被自己的任務擋；共用任務（nosession、舊 ACTIVE）只擋沒有 session id 的
+    const cur = SESSION === lib.NO_SESSION ? lib.findTask(root, SESSION) : lib.readPointer(root, SESSION);
     if (!lib.isClosed(cur)) die(`已有進行中的任務 ${cur.name}（狀態「${cur.fields['狀態']}」）。先接續它，或用 --close 完成|中止 結束後再 --new`);
-    fs.mkdirSync(path.dirname(taskPath), { recursive: true });
-    ensureExcluded(root);
 
     const fields = Object.fromEntries(DEFAULT_FIELDS);
     applySets(fields, args.sets);
     for (const l of args.lines) if (!TAG_RE.test(l)) die(`紀錄行格式不符：${l}`);
+
+    // 先建 worktree，成功才寫任務檔與指標：失敗時不留殘骸
+    const git = (a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    try {
+      fields['起始SHA'] = fields['起始SHA'] || git(['rev-parse', 'HEAD']);
+      fields['base'] = fields['base'] || git(['branch', '--show-current']) || 'HEAD';
+    } catch (e) {
+      die(`--new 需要 git repo 且至少有一個 commit：${String(e.stderr || e.message).trim()}`);
+    }
+    const branch = `${fields['類型'] || 'doit'}/${slug}`;
+    const wtRel = `${lib.WF_DIR}/worktrees/${base}`;
+    const wtAbs = path.join(root, wtRel);
+    const hint = `換一個 slug；或確認分支 ${branch} 與目錄 ${wtRel} 都不要了，刪掉目錄並 git branch -D ${branch} 後重試`;
+    // 目錄是空的時 git 會直接拿來用，所以自己先擋
+    if (fs.existsSync(wtAbs)) die(`worktree 目錄已存在：${wtRel}。${hint}`);
+    ensureExcluded(root);
+    try {
+      git(['worktree', 'add', '-b', branch, wtRel, fields['起始SHA']]);
+    } catch (e) {
+      fs.rmSync(wtAbs, { recursive: true, force: true });
+      die(`建不了 worktree（分支 ${branch}）：${String(e.stderr || e.message).trim()}\n${hint}`);
+    }
+    fields['分支'] = branch;
+    fields['worktree'] = wtRel;
+    fs.mkdirSync(path.dirname(taskPath), { recursive: true });
     const body = [
       '',
       '## 需求原文',
@@ -519,18 +558,44 @@ function main() {
       ...args.lines.map(stamp),
     ];
     fs.writeFileSync(taskPath, serialize(fields, body));
-    fs.writeFileSync(path.join(dir, lib.ACTIVE_FILE), name + '\n');
-    process.stdout.write(`已建立 ${lib.normalize(path.relative(root, taskPath))}，ACTIVE 已指向它\n`);
+    fs.mkdirSync(sessionsDir, { recursive: true });
+    fs.writeFileSync(path.join(sessionsDir, SESSION), name + '\n');
+    process.stdout.write(`已建立 ${lib.normalize(path.relative(root, taskPath))}，指標 ${lib.WF_DIR}/${lib.SESSIONS_DIR}/${SESSION} 已指向它\nworktree: ${lib.normalize(wtAbs)}\n分支: ${branch}\n`);
     return;
   }
 
-  const task = lib.readActiveTask(root);
-  if (!task && args.show) {
-    // 階段 0 用 --show 檢查有沒有可接續的任務，「沒有」是正常結果，不算錯誤
-    process.stdout.write(`（無進行中任務：${lib.WF_DIR}/ACTIVE 不存在或指向的檔案不存在）\n`);
+  // 可接手：別的 session 的未結束任務；nosession 與舊格式任務對所有 session 生效，不用也不能接手
+  const claimable = () => lib.listOpenTasks(root).filter((p) => p.session !== lib.NO_SESSION && p.session !== SESSION);
+
+  if (args.claim !== undefined) {
+    const names = [...new Set(claimable().map((p) => p.name))];
+    if (!args.claim) die(`--claim 需要任務檔名。可接手的任務：${names.join('、') || '（無）'}`);
+    if (!fs.existsSync(path.join(dir, 'tasks', path.basename(args.claim)))) die(`任務檔不存在：${args.claim}。可接手的任務：${names.join('、') || '（無）'}`);
+    const name = path.basename(args.claim);
+    const own = lib.readPointer(root, SESSION);
+    if (!lib.isClosed(own) && own.name !== name) die(`已有進行中的任務 ${own.name}（狀態「${own.fields['狀態']}」）。先用 --close 完成|中止 結束它再 --claim`);
+    const holders = fs.existsSync(sessionsDir)
+      ? fs.readdirSync(sessionsDir).filter((s) => fs.readFileSync(path.join(sessionsDir, s), 'utf8').trim() === name)
+      : [];
+    if (!holders.length || holders.includes(lib.NO_SESSION)) die(`${name} 是 ${lib.NO_SESSION} 或舊格式任務，對所有 session 生效，不能接手`);
+    if (lib.isClosed(lib.readPointer(root, holders[0]))) die(`任務已結束，不能接手：${name}`);
+    // 先寫自己的再刪別人的：中斷在中間時兩邊都擁有任務，重跑一次 --claim 會清掉
+    fs.writeFileSync(path.join(sessionsDir, SESSION), name + '\n');
+    for (const s of holders) if (s !== SESSION) fs.rmSync(path.join(sessionsDir, s), { force: true });
+    process.stdout.write(`已接手 ${name}，指標 ${lib.WF_DIR}/${lib.SESSIONS_DIR}/${SESSION} 已指向它\n`);
     return;
   }
-  if (!task) die(`沒有進行中的任務（${lib.WF_DIR}/ACTIVE 不存在或指向的檔案不存在）`);
+
+  // 寫入對象：自己的指標存在就是它（即使已結束，交付 commit 失敗後要能改回待審查），不存在才用共用的
+  const task = args.show ? lib.findTask(root, SESSION) : lib.readPointer(root, SESSION) || lib.findTask(root, SESSION);
+  if (!task && args.show) {
+    // 階段 0 用 --show 檢查有沒有可接續的任務，「沒有」是正常結果，不算錯誤
+    process.stdout.write('（無進行中任務：這個 session 沒有任務指標，也沒有共用的任務）\n');
+    const others = claimable();
+    if (others.length) process.stdout.write('其他 session 未結束、可用 --claim <任務檔名> 接手的任務：\n' + others.map((p) => `  ${p.name}（狀態「${p.status}」，worktree ${p.worktree}）\n`).join(''));
+    return;
+  }
+  if (!task) die('沒有進行中的任務（這個 session 沒有任務指標，也沒有共用的任務；--show 可列出能接手的任務）');
 
   if (args.show) {
     for (const [k, v] of Object.entries(task.fields)) process.stdout.write(`${k}: ${v}\n`);
