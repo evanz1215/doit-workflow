@@ -279,8 +279,8 @@ const rootReadmeLines = fs.readFileSync(path.join(PLUGIN, '..', 'README.md'), 'u
 const rule1Line = skillText.split(/\r?\n/).find((l) => l.startsWith('1. **未批准不動手**')) || '';
 const stopLine = rootReadmeLines.find((l) => l.includes('hooks/guard-stop.js')) || '';
 const editLine = rootReadmeLines.find((l) => l.includes('hooks/guard-edit.js')) || '';
-check('文件寫到新 hook 行為：硬規則 1 已批准未開分支也擋、README guard-stop 只認寫入類 log.js、guard-edit 涵蓋未開分支',
-  rule1Line.includes('已批准但還沒開分支') && rule1Line.includes('開分支') && stopLine.includes('寫入類 log.js') && stopLine.includes('--set') && editLine.includes('已批准但未開分支'),
+check('文件寫到新 hook 行為：硬規則 1 實作中之前主目錄與 worktree 都擋、README guard-stop 只認寫入類 log.js、guard-edit 涵蓋未開分支',
+  rule1Line.includes('任務狀態在「實作中」之前，Edit/Write 主目錄的檔與任務 worktree 裡的檔都會被 hook 擋下') && rule1Line.includes('--set 狀態=實作中') && !rule1Line.includes('開分支') && stopLine.includes('寫入類 log.js') && stopLine.includes('--set') && editLine.includes('已批准但未開分支'),
   JSON.stringify([rule1Line, stopLine, editLine]));
 check('單一任務檢討也看 --timing 的耗時與審查輪數', /--timing/.test(fs.readFileSync(path.join(PLUGIN, 'skills', 'go', 'references', 'retro.md'), 'utf8')));
 check('go 階段 0 讀 /doit:explain 的報告並檢查基準 SHA 後的變更', /指令提到分析報告/.test(skillText) && /基準 SHA/.test(skillText));
@@ -308,7 +308,7 @@ for (const ref of ['tiering', 'plan-format', 'implement', 'review', 'retro', 'ui
 }
 check('plan-format 步驟表有「依賴」欄，寫明同批條件與舊任務一律依序', planFmt.includes('| 步 | 做什麼 | 改哪些檔案 | 依賴 | 這一步的驗證 | 對應標準 |') && /^- \*\*依賴\*\*：/m.test(planFmt) && planFmt.includes('兩兩沒有交集') && planFmt.includes('沒有「依賴」欄（舊任務）時一律當成依序'));
 const implResume = (implRef.split(/^## 接續/m)[1] || '').split(/^## /m)[0];
-check('implement.md 有「平行派工」一節：同一則訊息派、依編號核對、合併驗證、只 add 該步檔案、單獨重派、接續；不再寫「不平行」', /^## 平行派工$/m.test(implRef) && ['**同一則訊息**', '依步驟編號逐一', '平行批次合併驗證', '只 `git add` 這一步清單內的檔案', '**單獨**重派'].every((s) => implRef.includes(s)) && implResume.includes('中斷在平行批次中') && !implRef.includes('不平行'));
+check('implement.md 有「平行派工」一節：同一則訊息派、依編號核對、合併驗證、只 add 該步檔案、單獨重派、接續；不再寫「不平行」', /^## 平行派工$/m.test(implRef) && ['**同一則訊息**', '依步驟編號逐一', '平行批次合併驗證', '只 `git -C <worktree> add` 這一步清單內的檔案', '**單獨**重派'].every((s) => implRef.includes(s)) && implResume.includes('中斷在平行批次中') && !implRef.includes('不平行'));
 check('SKILL.md 階段 3、5 寫明依賴欄與平行例外，plan-critic 檢查依賴欄', !skillText.includes('一次只派一個') && skillText.includes('平行派工的同批步驟由 implementer 同時做第 1、2 拍') && skillText.includes('每步填「依賴」欄') && fs.readFileSync(path.join(PLUGIN, 'agents', 'plan-critic.md'), 'utf8').includes('「**依賴**」欄有沒有漏寫'));
 check('implementer 平行時不碰別步檔案，清單外原因回報受阻', implText.includes('同批其他步驟的檔案會在你工作時被修改') && implText.includes('回報「受阻」並寫明是哪個檔案'));
 const untrackedReviewer = fs.readFileSync(path.join(PLUGIN, 'agents', 'reviewer.md'), 'utf8');
@@ -528,6 +528,85 @@ const missingNext = statusFiles.flatMap((f) => fs.readFileSync(f, 'utf8').split(
   .filter(([l]) => (l.match(/--set "?狀態=/g) || []).length > (l.match(/下一步=/g) || []).length)
   .map(([, i]) => `${path.relative(PLUGIN, f)}:${i + 1}`));
 check('doit/ 下 .md 與 hooks/*.js 的 --set 狀態= 同一行都帶下一步=', statusFiles.length > 5 && missingNext.length === 0, missingNext.join(', '));
+
+console.log('\n[10b] 流程文字對齊：一個 session 一個任務、每個任務一個 worktree');
+const hasAll = (t, list) => list.every((s) => t.includes(s));
+const missing = (t, list) => list.filter((s) => !t.includes(s)).join(' ｜ ');
+const textCheck = (name, t, must, mustNot = []) => check(name, hasAll(t, must) && !mustNot.some((s) => t.includes(s)), `缺：${missing(t, must)}；不該有：${mustNot.filter((s) => t.includes(s)).join(' ｜ ')}`);
+const stageSec = (n) => (skillText.split(new RegExp(`^## 階段 ${n}：`, 'm'))[1] || '').split(/^## /m)[0];
+const namedSec = (t, title) => (t.split(new RegExp(`^## ${title}`, 'm'))[1] || '').split(/^## /m)[0];
+const [st0, st1, st2, st4, st5, st6, st7] = [0, 1, 2, 4, 5, 6, 7].map(stageSec);
+const rulesSec = namedSec(skillText, '三條硬規則');
+const rule2Line = rulesSec.split(/\r?\n/).find((l) => l.startsWith('2. **未達門檻不交付**')) || '';
+textCheck('硬規則：實作中、待審查只能改 worktree；commit 必須做在 worktree；hooks 只管擁有任務的 session', rulesSec,
+  ['實作中、待審查只能改任務 worktree 裡的檔，改主目錄的檔會被擋', 'worktree 裡的對應路徑', 'hooks 只管擁有任務的 session：沒有任務的 session 改主目錄的檔、commit、push 都不受限'], ['尚未建立']);
+check('硬規則 2 寫明 git commit 必須做在任務的 worktree', rule2Line.includes('必須做在任務的 worktree（`git -C <worktree 絕對路徑> commit …`）'), rule2Line);
+textCheck('任務檔與指標：.doit/sessions/<session id>、.doit/ 只在主目錄、worktree 與分支由 --new 建', namedSec(skillText, '任務檔與寫入工具'),
+  ['主目錄的 `.doit/tasks/<日期>-<slug>.md`', '`.doit/sessions/<session id>`', '`.doit/` 只在主目錄，worktree 裡沒有', '都讀寫主目錄那一份', '`.doit/worktrees/<日期>-<slug>`', '分支（`<類型>/<slug>`）']);
+textCheck('plan-format 任務檔結構：有 worktree 欄、分支由 --new 填、指標是 sessions、舊格式相容一句', planFmt,
+  ['\n分支: <類型>/<slug>\nworktree: .doit/worktrees/<日期>-<slug>\n', '`.doit/sessions/<session id>`', '由 `log.js --new` 建立時填', '相對主目錄的路徑', '`.doit/ACTIVE` 指向、沒有 `worktree` 欄的舊任務照舊規則做完：對所有 session 生效、在主目錄的分支上做、要先開分支', '`分支: 尚未建立` 只會出現在這種舊格式任務'],
+  ['分支: 尚未建立 |']);
+textCheck('Bash 指令寫法：不依賴 cd、worktree 路徑絕對路徑、git 一律 -C、cd && 是唯一例外', namedSec(skillText, 'Bash 指令寫法'),
+  ['依環境而異（互動式會、headless 不會）', 'worktree 路徑一律寫絕對路徑', '**git 指令一律 `git -C <worktree 絕對路徑> …`**，含 `git add`、`git status`、`git diff`、`git commit`', '`cd <worktree 絕對路徑> && <指令>` 一條', '「一次呼叫只跑一條指令」的唯一例外', 'Read／Edit／Write 用 worktree 裡的絕對路徑'],
+  ['`cd` 不會留']);
+textCheck('階段 0：建任務即建 worktree，base 與起始SHA 由 --new 填，失敗換 slug，專案路徑指 worktree', st0,
+  ['`log.js --new <slug> --set 類型=<type> --set "下一步=探索"`', '它會建 worktree 與分支，並印出 worktree 絕對路徑與分支名', '`base` 與 `起始SHA` 沒給時由它填主目錄目前的分支與 HEAD', '換一個 slug 重跑', '**之後所有「專案路徑」指的是 worktree 絕對路徑**', '任務檔仍在主目錄的 `.doit/tasks/`'],
+  ['--set base=', '必須為空']);
+const order0 = ['log.js" --config','`log.js --show` 看有沒有未結束的任務', '- 建立任務檔：', '- **在 worktree 裡安裝依賴**', '- 在 worktree 裡跑一次基準檢查'].map((s) => st0.indexOf(s));
+check('階段 0 順序：讀設定 → --show → 建任務 → 在 worktree 裝依賴 → 在 worktree 跑基準', order0.every((i, n) => i >= 0 && (n === 0 || i > order0[n - 1])), JSON.stringify(order0));
+textCheck('階段 0：主目錄不乾淨不停下（D4），階段 2 重疊才列阻擋型疑問', st0 + st2,
+  ['**主目錄有未 commit 的變更時不停下**', 'worktree 從 HEAD 建立，不含那些變更', '前置回報列出這些檔案', '階段 0 記下的主目錄未 commit 檔案與影響範圍重疊', '問使用者要先 commit 再開始，還是確認從 HEAD 做']);
+textCheck('階段 0：別的 session 有未結束任務時照開並列一行', st0, ['照樣開新任務，不停下問', '「其他未結束任務：<檔名、狀態>」']);
+textCheck('階段 0：安裝依賴用不改 lock 檔的指令；缺本機設定檔停下問、不自己複製', st0,
+  ['依 lock 檔判斷安裝指令，用不改 lock 檔的指令', '`npm ci`', '`cd <worktree 絕對路徑> && <安裝指令>`', '記下來源', '`--set 狀態=待使用者 --set "下一步=使用者決定要不要從主目錄複製本機設定檔"`', '不要自己複製']);
+textCheck('階段 0：基準產物被 guard-dirty 擋下時不記錯誤、不刪檔、列給使用者', st0,
+  ['**基準產物**', 'guard-dirty 會擋下', '不記 `[錯誤]`、不刪檔', '列給使用者決定加進 `.gitignore` 或 `.git/info/exclude`'], ['處理乾淨再建任務']);
+textCheck('階段 1、6、7：讀與跑都在 worktree，審查的專案路徑填 worktree', st1 + st6 + st7,
+  ['讀的是 worktree 裡的程式碼（與 HEAD 相同）', '在 worktree 裡跑計畫列的所有測試與指令（`cd <worktree 絕對路徑> && <指令>`）', '專案路徑填 worktree 絕對路徑', '`git -C <專案路徑> diff <起始SHA>`']);
+textCheck('階段 4、5：批准後下一步是做步驟 1，階段 5 不再開分支，wip commit 帶 -C，implementer 的專案路徑是 worktree', st4 + st5,
+  ['--set 狀態=已批准 --set "下一步=做步驟 1"', '第一件事是 `--set 狀態=實作中 --set "下一步=步驟 1：<這一步做什麼>"`', '`git -C <worktree 絕對路徑> add <這一步的檔案>`', '`git -C <worktree 絕對路徑> commit -m "wip: 步驟 N <摘要>"`', '專案路徑（填 worktree 絕對路徑）'],
+  ['開分支', '--set 分支=', '是否沿用', '`git commit -m "wip:']);
+const onPara = (stage8.split('**`commit=on`（預設）**')[1] || '').split('**交付 commit 失敗**')[0];
+const offPara = (stage8.split('**`commit=off`**')[1] || '').split('**PR**')[0];
+textCheck('階段 8 commit=on：交付 commit 做在 worktree，卡片附 git merge 與 git worktree remove，doit 不自動刪', onPara,
+  ['`git -C <worktree 絕對路徑> commit -m "<type>: <摘要>"`', '`git -C <worktree 絕對路徑> commit --allow-empty`', '在主目錄執行的 `git merge <分支>`', '`git worktree remove <worktree 路徑>`（裝過依賴或有未追蹤檔時要加 `--force`）', 'doit 不自動刪 worktree'],
+  ['`git commit --allow-empty`']);
+textCheck('階段 8 commit=off：成果只在 worktree、移除前要先 commit、不附 merge 與 remove', offPara,
+  ['成果只存在 worktree 且未 commit', 'worktree 絕對路徑', '`git -C <worktree 絕對路徑> status --porcelain`', '「移除 worktree 前要先在 worktree 裡 commit，否則成果會消失」', '不附 merge 與 remove 指令'],
+  ['git merge <分支>', 'git worktree remove']);
+textCheck('階段 8：完成門檻看任務的 worktree，pr=on 從 worktree push', stage8, ['任務的 worktree 沒有計畫沒提到的檔案變更', '`git -C <worktree 絕對路徑> push -u origin <分支>`'], ['工作目錄']);
+const gateSec = namedSec(reviewText, '完成門檻');
+textCheck('review.md 完成門檻與交付段：worktree、commit=on 附 merge 與 remove、commit=off 寫明成果只在 worktree', gateSec,
+  ['| 4 | 任務的 worktree 沒有計畫沒提到的檔案變更 | `git -C <worktree 絕對路徑> status --porcelain`', '`git -C <worktree 絕對路徑> commit …`', '在主目錄執行的 `git merge <分支>`', '`git worktree remove <worktree 路徑>`（裝過依賴或有未追蹤檔時要加 `--force`）', 'doit 不自動刪 worktree', '成果只存在 worktree 且未 commit', '「移除 worktree 前要先在 worktree 裡 commit，否則成果會消失」', '不附 merge 與 remove 指令', '`git -C <worktree 絕對路徑> push …`'],
+  ['工作目錄']);
+const tplPath = '專案路徑：<任務的 worktree 絕對路徑；舊格式任務填主目錄>';
+check('implement.md 與 review.md 模板的專案路徑寫明填 worktree 路徑（1 個與 3 個），不再有未註明的寫法', implRef.split(tplPath).length - 1 === 1 && reviewText.split(tplPath).length - 1 === 3 && !(implRef + reviewText).includes('專案路徑：<絕對路徑>'));
+textCheck('implement.md：範圍核對與 wip commit 帶 git -C <worktree>，不再寫工作目錄', implRef,
+  ['`git -C <worktree> status --porcelain` 列出的檔案都在這一步的「改哪些檔案」裡', '`git -C <worktree> commit -m "wip: 步驟 N …"`', '`cd <worktree> && <指令>`', '`log.js --claim <任務檔名>`'],
+  ['工作目錄', '`git status --porcelain`', '`git commit -m']);
+check('review.md 不再寫工作目錄，審查 sha 從 worktree 取', !reviewText.includes('工作目錄') && reviewText.includes('`git -C <worktree 絕對路徑> rev-parse --short HEAD`'));
+const claimRules = ['只有一個就直接 `log.js --claim <任務檔名>` 接手', '已從別的 session 接手，原 session 不再受限', '有多個就列出來'];
+textCheck('go「接續」：自己沒有任務時先 --show 再 --claim（單一直接接手、多個才問），檢查改成對 worktree', namedSec(skillText, '接續'),
+  [...claimRules, '`git worktree list`', '`git -C <worktree> branch --show-current` 等於「分支」欄', '`git -C <worktree> merge-base --is-ancestor <sha> HEAD`', '`git -C <worktree> status --porcelain`', 'worktree 不見了', '舊格式任務（沒有 `worktree` 欄）照舊在主目錄檢查'],
+  ['工作目錄']);
+textCheck('plan-format「接續檢查」：--claim 規則與 worktree 檢查，舊格式照舊', namedSec(planFmt, '接續檢查'),
+  [...claimRules, '`git worktree list`', '`git -C <worktree> branch --show-current`', '`git -C <worktree> merge-base --is-ancestor <起始SHA> HEAD`', '`git -C <worktree> status --porcelain`', '不見了算差異，問使用者', '舊格式任務（沒有 `worktree` 欄）照舊'],
+  ['`git status --porcelain`', '`git branch --show-current`']);
+const resumeText = fs.readFileSync(path.join(PLUGIN, 'skills', 'resume', 'SKILL.md'), 'utf8');
+textCheck('resume：只有一個可接手就直接 --claim 並說明，多個才問，都沒有才說沒有可接續', resumeText,
+  ['--claim <任務檔名>` 接手', '已從別的 session 接手，原 session 不再受限', '有多個：列出來（檔名、狀態、worktree）問使用者要接哪一個', '都沒有：告訴使用者目前沒有可接續的任務']);
+textCheck('status：卡片有 worktree 一行，列出可接手任務並提示 /doit:resume', statusText,
+  ['- **worktree**：', '每個任務一行（檔名、狀態、worktree）', '輸入 /doit:resume 可接手', '只列出，不要自己 `--claim`']);
+textCheck('abort：自己沒任務時先 --claim 再 --close，確認與回報列 worktree 路徑，寫明 --force 會丟掉未 commit 的變更', abortText,
+  ['問使用者要中止哪一個', '--claim <任務檔名>` 接手，再做第 3 步', '列出任務檔名、狀態、分支、worktree 路徑', 'worktree 絕對路徑', '`git -C <worktree> log --oneline <起始SHA>..HEAD`', '`git -C <worktree> status --porcelain`', 'worktree 與分支原樣保留，doit 不刪', '`git worktree remove <路徑>`，有未 commit 的變更或未追蹤檔時要加 `--force`，而 `--force` 會丟掉 worktree 裡未 commit 的變更'],
+  ['工作目錄', '`git status --porcelain`']);
+check('abort 的 --claim 寫在 --close 中止 之前', abortText.indexOf('--claim <任務檔名>') >= 0 && abortText.indexOf('--claim <任務檔名>') < abortText.indexOf('--close 中止'));
+const uiText = fs.readFileSync(path.join(PLUGIN, 'skills', 'go', 'references', 'ui-verify.md'), 'utf8');
+textCheck('ui-verify：dev server 從 worktree 起，收尾指 worktree', uiText, ['dev server 要從任務的 worktree 起', '`cd <worktree 絕對路徑> && <指令>`', '不留在任務的 worktree 裡變成計畫外變更'], ['工作目錄']);
+check('explain、plan、retro 改成不動 .doit/sessions/', [explainText, planText, retroText].every((t) => t.includes('`.doit/sessions/`') && !t.includes('.doit/ACTIVE')));
+const legacyLines = ['skills', 'agents'].flatMap((d) => walkMd(path.join(PLUGIN, d))).flatMap((f) => fs.readFileSync(f, 'utf8').split(/\r?\n/)
+  .map((l, i) => [l, `${path.relative(PLUGIN, f)}:${i + 1}`]).filter(([l]) => l.includes('尚未建立') || l.includes('.doit/ACTIVE')));
+check('doit/skills、doit/agents 下的「尚未建立」與 .doit/ACTIVE 只出現在舊格式相容說明', legacyLines.length > 0 && legacyLines.every(([l]) => l.includes('舊格式')), legacyLines.filter(([l]) => !l.includes('舊格式')).map(([, at]) => at).join(', '));
 
 console.log('\n[11] commit guard：gh pr merge 與 bash -c／pwsh -Command 內的 git');
 const gc = (c) => run(path.join(HOOKS, 'guard-commit.js'), bashEvent(c), tmp);

@@ -14,7 +14,7 @@ disable-model-invocation: true
 ## 硬規則：只讀不改
 
 - **只寫一個檔案**：用 `log.js --new-report` 建立的那份報告。不用 Edit、Write 改其他檔案，也不用 Bash 改檔（重導向寫檔、`sed -i`、`git checkout`、`git commit` 等）。
-- **不建立 doit 任務**：不執行 `log.js --new`、`--set`、`--close`、`--lesson`，不動 `.doit/ACTIVE`。
+- **不建立 doit 任務**：不執行 `log.js --new`、`--set`、`--close`、`--lesson`，不動 `.doit/sessions/`。
 - **只跑沒有副作用的指令**：讀檔、搜尋、`git log`／`git diff`／`git show`／`git blame`、跑既有測試。會寫 DB、打外部服務、刪資料、安裝套件的一律不跑；無法確認安全就不跑，在報告寫「未實跑」與原因。
 - Bash 一次呼叫只跑一條指令，不用 `;`、`&&`、`||` 串接，不用 `$?`、`$(...)`。
 - 使用者其實是要求修改：不要動手，在報告「結論」寫怎麼改、影響哪裡，回報附 `/doit:go` 指令。

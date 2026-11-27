@@ -16,7 +16,7 @@ disable-model-invocation: true
 ## 硬規則：只規劃不實作
 
 - **不改專案檔案**：不用 Edit、Write 改 `.doit/plans/` 以外的任何檔案，也不用 Bash 改檔、不做 commit。
-- **不建立 doit 任務**：不執行 `log.js --new`、`--set`、`--close`，不動 `.doit/ACTIVE`。計畫檔不是任務檔，hooks 不管它，所以這條靠你自己遵守。
+- **不建立 doit 任務**：不執行 `log.js --new`、`--set`、`--close`，不動 `.doit/sessions/`。計畫檔不是任務檔，hooks 不管它，所以這條靠你自己遵守。
 - **只跑沒有副作用的指令**：讀檔、搜尋、`git log`／`git diff`、跑既有測試。會寫 DB、打外部服務、刪資料、安裝套件的不跑。
 - Bash 一次呼叫只跑一條指令，不用 `;`、`&&`、`||` 串接，不用 `$?`、`$(...)`。
 - 需求其實很小（單一功能、五步以內做得完）：不用拆，直接告訴使用者用 `/doit:go <需求>`，結束。

@@ -14,7 +14,7 @@ disable-model-invocation: true
 ## 硬規則
 
 - **不改專案檔案**：不用 Edit、Write 改程式碼，也不用 Bash 改檔。
-- **不動任務**：不執行 `log.js --new`、`--set`、`--close`，不改任務檔與 `.doit/ACTIVE`。
+- **不動任務**：不執行 `log.js --new`、`--set`、`--close`，不改任務檔與 `.doit/sessions/`。
 - **教訓檔先問再寫**：分析完只提出建議，使用者同意後才用 `log.js --lesson`／`--lesson-bump` 寫入。使用者只同意部分時只寫那幾條。
 - Bash 一次呼叫只跑一條指令，不用 `;`、`&&`、`||` 串接，不用 `$?`、`$(...)`。
 

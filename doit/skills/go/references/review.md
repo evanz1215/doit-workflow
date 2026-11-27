@@ -14,7 +14,9 @@
 
 **重審條件（verifier 與 reviewer）**：只有修了 blocker 或 major，而且修正動到測試以外的檔案，才重送審查者。只修 minor、或修正只動測試檔時，不重派審查者，由主流程重跑受影響步驟的驗證並記 `[證據 標準N]`。
 
-審查紀錄行裡的 `@<sha>`：審查者不會回報 SHA。寫紀錄前先單獨跑 `git rev-parse --short HEAD`，用它輸出的值，不要憑印象填。
+審查紀錄行裡的 `@<sha>`：審查者不會回報 SHA。寫紀錄前先單獨跑 `git -C <worktree 絕對路徑> rev-parse --short HEAD`，用它輸出的值，不要憑印象填。
+
+**三個模板的「專案路徑」都填任務的 worktree 絕對路徑**（主目錄加任務檔的「worktree」欄；舊格式任務沒有這一欄，填主目錄）。模板裡的 `git -C <專案路徑> diff <起始SHA>` 因此是在 worktree 上執行，審查者看到的才是這個任務的變更。這份檔案講任務變更時說的 worktree 都是指它。
 
 「未處理」指的是既沒修、也沒有寫不採納理由的意見。完成門檻看的是「沒有未處理的 blocker，也沒有未處理的 major」。
 
@@ -25,7 +27,7 @@
 prompt 只包含以下內容，**不包含你的探索過程與推理**：
 
 ```
-專案路徑：<絕對路徑>
+專案路徑：<任務的 worktree 絕對路徑；舊格式任務填主目錄>
 base：<分支>　起始 SHA：<sha>
 等級：高　命中條件：<原文>
 
@@ -59,7 +61,7 @@ base：<分支>　起始 SHA：<sha>
 prompt 只包含以下內容，**不包含實作過程、不包含任務檔裡已記的證據**（verifier 要自己跑，不是看你跑過）：
 
 ```
-專案路徑：<絕對路徑>
+專案路徑：<任務的 worktree 絕對路徑；舊格式任務填主目錄>
 分支：<分支名>　起始 SHA：<sha>
 暫存目錄：<這個 session 的 scratchpad 路徑或 os tmpdir 下一個新目錄>（放你的暫時測試腳本，不要寫進專案）
 
@@ -79,7 +81,7 @@ prompt 只包含以下內容，**不包含實作過程、不包含任務檔裡�
 <任務檔 ## 基準檢查 的內容：指令、來源、當時結果>
 
 ## 變更
-請自行執行：git -C <專案路徑> diff <起始SHA>  （含工作目錄未 commit 的變更）
+請自行執行：git -C <專案路徑> diff <起始SHA>  （含 worktree 未 commit 的變更）
 請自行執行：git -C <專案路徑> status --porcelain --untracked-files=all
 `git diff` 不會列出還沒被 git 追蹤的新檔；`??` 開頭的檔案要整份讀過，當成新增內容驗證。
 
@@ -103,7 +105,7 @@ prompt 只包含以下內容，**不包含實作過程、不包含任務檔裡�
 prompt 只包含以下內容，**不包含實作過程、不包含你的推理**：
 
 ```
-專案路徑：<絕對路徑>
+專案路徑：<任務的 worktree 絕對路徑；舊格式任務填主目錄>
 起始 SHA：<sha>
 分支：<分支名>
 
@@ -117,7 +119,7 @@ prompt 只包含以下內容，**不包含實作過程、不包含你的推理**
 <計畫「需要你決定」一節的每一項，寫最後採用的做法（預設，或使用者改選的那個）；計畫沒有這一節就寫「無」>
 
 ## 變更
-請自行執行：git -C <專案路徑> diff <起始SHA>  （含工作目錄未 commit 的變更）
+請自行執行：git -C <專案路徑> diff <起始SHA>  （含 worktree 未 commit 的變更）
 請自行執行：git -C <專案路徑> status --porcelain --untracked-files=all
 `git diff` 不會列出還沒被 git 追蹤的新檔；`??` 開頭的檔案要整份讀過，當成新增內容審。
 
@@ -127,7 +129,7 @@ prompt 只包含以下內容，**不包含實作過程、不包含你的推理**
 請以繁體中文回覆，依你的輸出格式給結論與逐條意見。
 ```
 
-「假設」與「已定的決定」要給：reviewer 才知道哪些行為（例如非數字輸入不處理、同名商品合併成一行）是計畫預設或使用者確認過的，而不是漏做。不要在 prompt 裡附「工作目錄乾淨」「每步都有 wip」這類過程描述。
+「假設」與「已定的決定」要給：reviewer 才知道哪些行為（例如非數字輸入不處理、同名商品合併成一行）是計畫預設或使用者確認過的，而不是漏做。不要在 prompt 裡附「worktree 乾淨」「每步都有 wip」這類過程描述。
 
 ## 審查結果處理
 
@@ -135,7 +137,7 @@ reviewer 回傳的每條意見分 blocker / major / minor。
 
 - 寫進任務檔：先一行 `[審查 reviewer @<目前 HEAD 短 sha>] 結論：可合併 | 需修正`，再逐條 `[審查 reviewer] [blocker|major|minor] <意見> → <處理：已修正：怎麼改 | 不採納：理由 | 記下>`。
 - **blocker 必須修；major 預設要修**，不採納時照「意見分級怎麼處理」寫理由並列進交付回報。要修的回階段 5 對應的步驟（實作時有派 implementer 的任務派新的 implementer，見 `implement.md`「審查後的修正」；其餘主流程自己改），修完重跑該步驗證。符合「重審條件」才重審 reviewer，用下面的重審模板，**只重審改過的部分**。
-- **審查後的修正不做 wip commit**，留在工作目錄等交付 commit 一起進去。
+- **審查後的修正不做 wip commit**，留在 worktree 等交付 commit 一起進去。
 - 最多兩輪。兩輪後仍有未處理的 blocker 或 major，`--set 狀態=待使用者 --set "下一步=使用者決定如何處理審查意見"` 停下，把未解決意見列給使用者。
 - minor 照「意見分級怎麼處理」：預設記下，要修的跟 blocker／major 同一批修。
 
@@ -149,13 +151,13 @@ reviewer 回傳的每條意見分 blocker / major / minor。
 <逐條貼這次修了的 blocker／major 原文：檔案:行、問題>
 
 ### 變更
-只看自上次審查後的 diff：git -C <專案路徑> diff <上次審查 sha>  （含工作目錄未 commit 的變更）
+只看自上次審查後的 diff：git -C <專案路徑> diff <上次審查 sha>  （含 worktree 未 commit 的變更）
 
 ### 這次修正動到的未追蹤檔
 <主流程從修正回報的「改了什麼」中，列出 git status 為 ?? 的檔案；沒有寫「無」>
 ```
 
-「這次修正動到的未追蹤檔」由主流程列，不讓審查者自己跑 `git status`：`commit=off` 時工作目錄的未追蹤檔包含上一輪已審過的檔案，審查者自己分不出哪些是這次新增。
+「這次修正動到的未追蹤檔」由主流程列，不讓審查者自己跑 `git status`：`commit=off` 時 worktree 的未追蹤檔包含上一輪已審過的檔案，審查者自己分不出哪些是這次新增。
 
 ## 完成門檻（全部成立才能把狀態改成「完成」）
 
@@ -164,9 +166,12 @@ reviewer 回傳的每條意見分 blocker / major / minor。
 | 1 | 每條驗收標準都有 `[證據 標準N]` | 對照計畫的驗收標準表逐條數 |
 | 2 | 基準檢查沒有新失敗 | 重跑 `## 基準檢查` 列的指令，比對結果 |
 | 3 | 審查沒有未處理的 blocker 或 major：blocker 都已修；major 不是已修就是記了不採納理由（低風險無此項；中風險看 reviewer；高風險 verifier 與 reviewer 兩者都要） | 看最後一組 `[審查 reviewer]`（高風險加 `[審查 verifier]`）行，每條 blocker／major 後面都有「→ 已修正」或「→ 不採納：理由」 |
-| 4 | 工作目錄沒有計畫沒提到的檔案變更 | `git status --porcelain` 與 `git diff --stat <起始SHA>` 逐檔對照實作步驟表 |
+| 4 | 任務的 worktree 沒有計畫沒提到的檔案變更 | `git -C <worktree 絕對路徑> status --porcelain` 與 `git -C <worktree 絕對路徑> diff --stat <起始SHA>` 逐檔對照實作步驟表 |
 
-門檻過了：`--set 狀態=完成 --set "下一步=無（已完成）"` → 依設定交付（見 SKILL.md 階段 8）：`commit=on` 做交付 commit（有未 commit 變更就含進去；沒有就 `--allow-empty`；不改寫既有 wip），`commit=off` 不 commit、列出變更檔案 → `pr=on` 才 push 並開 PR，否則回報分支名。
+門檻過了：`--set 狀態=完成 --set "下一步=無（已完成）"` → 依設定交付（見 SKILL.md 階段 8）→ `pr=on` 才從 worktree push（`git -C <worktree 絕對路徑> push …`）並開 PR，否則回報分支名。
+
+- `commit=on`：交付 commit 做在 worktree，`git -C <worktree 絕對路徑> commit …`（有未 commit 變更就含進去；沒有就 `--allow-empty`；不改寫既有 wip）。交付卡片的「需要使用者接手」附在主目錄執行的 `git merge <分支>`，以及 `git worktree remove <worktree 路徑>`（裝過依賴或有未追蹤檔時要加 `--force`）。doit 不自動刪 worktree。
+- `commit=off`：不 commit，成果只存在 worktree 且未 commit。卡片列 worktree 絕對路徑、變更的檔案（`git -C <worktree 絕對路徑> status --porcelain`）、建議的 commit 訊息，並寫明「移除 worktree 前要先在 worktree 裡 commit，否則成果會消失」；不附 merge 與 remove 指令。
 
 交付回報必須逐條列出任務檔所有 `[範圍外]` 行與計畫「範圍外」節的項目，使用者才知道什麼沒做。這是回報的義務，不是改狀態前的門檻（回報發生在門檻之後，不可能先成立）。
 
