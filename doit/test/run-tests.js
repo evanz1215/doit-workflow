@@ -70,13 +70,19 @@ git(['commit', '-q', '-m', 'init'], tmp);
 const srcFile = path.join(tmp, 'src', 'a.js');
 const outsideFile = path.join(os.tmpdir(), 'doit-test-outside', 'helper.js');
 
-const editEvent = (file) => ({ hook_event_name: 'PreToolUse', tool_name: 'Edit', cwd: tmp, tool_input: { file_path: file, old_string: 'a', new_string: 'b' } });
-const bashEvent = (command) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: tmp, tool_input: { command } });
-const stopEvent = (active) => ({ hook_event_name: 'Stop', cwd: tmp, stop_hook_active: !!active });
-const startEvent = () => ({ hook_event_name: 'SessionStart', cwd: tmp, source: 'startup' });
 const POINTER = path.join(tmp, STATE, 'sessions', 'nosession');
 const taskPath = () => path.join(tmp, STATE, 'tasks', fs.readFileSync(POINTER, 'utf8').trim());
 const taskText = () => fs.readFileSync(taskPath(), 'utf8');
+// tmp 目前任務的 worktree（.doit/worktrees/<任務檔名去掉 .md>）；還沒有任務時是 tmp
+const curWt = () => (fs.existsSync(POINTER) ? path.join(tmp, STATE, 'worktrees', path.basename(taskPath(), '.md')) : tmp);
+const wtSrcFile = () => path.join(curWt(), 'src', 'a.js');
+// extra 用來帶 session_id、cwd、agent_id 等欄位
+const editEvent = (file, extra) => ({ hook_event_name: 'PreToolUse', tool_name: 'Edit', cwd: tmp, tool_input: { file_path: file, old_string: 'a', new_string: 'b' }, ...extra });
+// Bash 事件預設在目前任務的 worktree 裡：commit 只能做在 worktree
+const bashEvent = (command, extra) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: curWt(), tool_input: { command }, ...extra });
+const stopEvent = (active, extra) => ({ hook_event_name: 'Stop', cwd: tmp, stop_hook_active: !!active, ...extra });
+const startEvent = (extra) => ({ hook_event_name: 'SessionStart', cwd: tmp, source: 'startup', ...extra });
+const denyMsg = (r) => ((r.json || {}).hookSpecificOutput || {}).permissionDecisionReason || '';
 
 console.log('\n[1] 沒有任務時一律放行');
 check('edit 放行', allowed(run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp)));
@@ -118,8 +124,6 @@ fs.rmSync(cfgPath);
 const n = runLog(['--new', 'Add Paging', '--set', '類型=feat', '--set', 'base=main', '--set', '下一步=探索'], tmp);
 check('建立成功', n.code === 0, n.err);
 check('指標 .doit/sessions/nosession 存在，不再寫 ACTIVE', fs.existsSync(POINTER) && !fs.existsSync(path.join(tmp, STATE, 'ACTIVE')));
-// hooks 這一步還沒改，仍靠「尚未建立」判斷有沒有開分支
-runLog(['--set', '分支=尚未建立'], tmp);
 check('檔名含 slug', /-add-paging\.md$/.test(taskPath()), taskPath());
 const excl = fs.readFileSync(path.join(tmp, '.git', 'info', 'exclude'), 'utf8');
 check('.git/info/exclude 含 .doit/', excl.includes('.doit/'));
@@ -450,12 +454,10 @@ check('真正的 git push 仍被擋', denied(run(path.join(HOOKS, 'guard-commit.
 check('真正的 git merge 仍被擋', denied(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git merge feat/x'), tmp)));
 check('&& 串接的 git push 仍被擋', denied(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git commit -m "wip: x" && git push'), tmp)));
 
-console.log('\n[7] 已批准：放行改檔與 wip commit，擋交付 commit 與 push');
-const noBranch = run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp);
-const noBranchMsg = ((noBranch.json || {}).hookSpecificOutput || {}).permissionDecisionReason || '';
-check('已批准＋分支尚未建立 edit 被擋，訊息含開分支', denied(noBranch) && noBranchMsg.startsWith('[doit]') && noBranchMsg.includes('開分支') && noBranchMsg.includes('--set 分支='), noBranchMsg);
-runLog(['--set', '分支=feat/x'], tmp);
-check('已批准＋有分支名 edit 放行', allowed(run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp)));
+console.log('\n[7] 已批准：狀態改成實作中之前擋改檔，放行 wip commit，擋交付 commit 與 push');
+const apprEdit = run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp);
+check('已批准 edit 主目錄的檔被擋，訊息提示先 --set 狀態=實作中', denied(apprEdit) && denyMsg(apprEdit).startsWith('[doit]') && denyMsg(apprEdit).includes('--set 狀態=實作中'), denyMsg(apprEdit));
+check('已批准 edit worktree 的檔也被擋', denied(run(path.join(HOOKS, 'guard-edit.js'), editEvent(wtSrcFile()), tmp)));
 check('wip commit 放行', allowed(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git commit -m "wip: 步驟 1"'), tmp)));
 check('wip 單引號放行', allowed(run(path.join(HOOKS, 'guard-commit.js'), bashEvent("git add -A && git commit -m 'wip: 步驟 1'"), tmp)));
 check('wip heredoc 放行', allowed(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git commit -m "$(cat <<\'EOF\'\nwip: 步驟 2\n\n細節\nEOF\n)"'), tmp)));
@@ -478,9 +480,10 @@ for (const c of ['git -C . push', 'git -c user.name=x push origin HEAD', '/usr/b
 check('push 被擋', denied(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git push origin feat/x'), tmp)));
 check('merge 被擋', denied(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git merge feat/x'), tmp)));
 runLog(['--set', '狀態=實作中'], tmp);
-check('實作中 edit 放行', allowed(run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp)));
+check('實作中 edit worktree 的檔放行', allowed(run(path.join(HOOKS, 'guard-edit.js'), editEvent(wtSrcFile()), tmp)));
+check('實作中 edit 主目錄的檔被擋', denied(run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp)));
 runLog(['--set', '狀態=待審查'], tmp);
-check('待審查 edit 放行（修審查意見）', allowed(run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp)));
+check('待審查 edit worktree 的檔放行（修審查意見）', allowed(run(path.join(HOOKS, 'guard-edit.js'), editEvent(wtSrcFile()), tmp)));
 check('待審查 交付 commit 仍被擋', denied(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git commit -m "feat: paging"'), tmp)));
 
 console.log('\n[8] 完成：全部放行');
@@ -533,7 +536,9 @@ runLog(['--set', '狀態=待批准', '--set', '下一步=等批准'], tmp);
 check('鎖定狀態 bash -c 內的 wip commit 被擋', denied(gc(`bash -c "git commit -m 'wip: x'"`)));
 runLog(['--set', '狀態=已批准', '--set', '下一步=實作'], tmp);
 for (const c of ['gh pr merge 12', 'bash -c "git push"', "sh -c 'git merge x'", 'pwsh -Command "git push"', `bash -c "git commit -m 'feat: x'"`,
-  'bash -l -c "git push"', "powershell.exe -NoProfile -Command 'git push'", 'bash -c "sh -c \\"git push\\""']) {
+  'bash -l -c "git push"', "powershell.exe -NoProfile -Command 'git push'", 'bash -c "sh -c \\"git push\\""',
+  // 帶引號的選項值不能把後面的子指令吃掉或擋住
+  'git --git-dir "x/.git" push', 'gh --repo "o/r" pr merge 12', 'bash --rcfile "x" -c "git push"']) {
   check(`未完成時被擋：${c}`, denied(gc(c)));
 }
 for (const c of [`bash -c "git commit -m 'wip: x'"`, 'bash -c "git status"', 'gh pr view', 'gh pr create --fill', `node log.js "[紀錄] 擋 bash -c 'git push' 與 gh pr merge"`]) {
@@ -544,7 +549,7 @@ runLog(['--close', '完成', '[紀錄] 門檻通過'], tmp);
 check('任務完成後 gh pr merge 放行', allowed(gc('gh pr merge 12')));
 check('任務完成後 bash -c "git push" 放行', allowed(gc('bash -c "git push"')));
 
-console.log('\n[12] guard-dirty：實作開始前 Bash 指令跑完工作目錄要乾淨');
+console.log('\n[12] guard-dirty：實作開始前 Bash 指令跑完，任務的 worktree 要乾淨');
 // 用獨立的乾淨 repo：既有 tmp 有測試留下的未追蹤檔
 const dt = fs.mkdtempSync(path.join(os.tmpdir(), 'doit-dirty-'));
 git(['init', '-q'], dt);
@@ -553,56 +558,57 @@ git(['config', 'user.name', 'test'], dt);
 fs.writeFileSync(path.join(dt, 'README.md'), '# test\n');
 git(['add', '.'], dt);
 git(['commit', '-q', '-m', 'init'], dt);
-const gdEvent = (cwd) => ({ hook_event_name: 'PostToolUse', tool_name: 'Bash', cwd, tool_input: { command: 'sed -i s/a/b/ README.md' }, tool_response: {} });
-const gd = (cwd = dt) => run(path.join(HOOKS, 'guard-dirty.js'), gdEvent(cwd), cwd);
+const gdEvent = (cwd, session_id) => ({ hook_event_name: 'PostToolUse', tool_name: 'Bash', cwd, session_id, tool_input: { command: 'sed -i s/a/b/ README.md' }, tool_response: {} });
+const gd = (sid = 'A', cwd = dt) => run(path.join(HOOKS, 'guard-dirty.js'), gdEvent(cwd, sid), cwd);
 const blocked = (r) => !!(r.json && r.json.decision === 'block');
-const dirtyTracked = () => fs.writeFileSync(path.join(dt, 'README.md'), '# changed\n');
-const cleanTracked = () => fs.writeFileSync(path.join(dt, 'README.md'), '# test\n');
-dirtyTracked();
+// A 目前任務的 worktree
+const dtWt = () => path.join(dt, STATE, 'worktrees', fs.readFileSync(path.join(dt, STATE, 'sessions', 'A'), 'utf8').trim().replace(/\.md$/, ''));
+const dirtyMain = () => fs.writeFileSync(path.join(dt, 'README.md'), '# changed\n');
+const cleanMain = () => fs.writeFileSync(path.join(dt, 'README.md'), '# test\n');
+const dirtyTracked = () => fs.writeFileSync(path.join(dtWt(), 'README.md'), '# changed\n');
+const cleanTracked = () => fs.writeFileSync(path.join(dtWt(), 'README.md'), '# test\n');
+dirtyMain();
 check('沒有任務 → 放行', allowed(gd()));
-cleanTracked();
-runLog(['--new', 'dirty-check', '--set', '下一步=探索'], dt);
-runLog(['--set', '分支=尚未建立'], dt);
+runLog(['--new', 'dirty-check', '--set', '下一步=探索'], dt, 'A');
+check('探索中＋只有主目錄有變更、worktree 乾淨 → 放行', allowed(gd()));
+cleanMain();
 check('探索中＋乾淨 → 放行', allowed(gd()));
 dirtyTracked();
 const gdTracked = gd();
 const reason = (gdTracked.json || {}).reason || '';
-check('探索中＋已追蹤檔被改 → block', blocked(gdTracked), gdTracked.out);
+check('探索中（還沒進過實作中）＋worktree 已追蹤檔被改 → block', blocked(gdTracked), gdTracked.out);
 check('block 訊息含檔名與規定字樣', reason.startsWith('[doit]') && reason.includes('README.md') && reason.includes('[錯誤') && reason.includes('只還原這個 session 自己') && /未追蹤[\s\S]*問使用者/.test(reason), reason);
 check('block 訊息分兩段：確定是自己造成才記錯，分不出就不記錯誤不還原', reason.includes('確定是這個 session 剛跑的指令造成') && /分不出是誰改的[^。]*不記錯誤、不還原/.test(reason), reason);
+check('block 訊息含「安裝依賴或基準測試留下的產物」的處理：不記錯誤、不還原，列給使用者', /安裝依賴或基準測試留下的產物[^。]*不記錯誤、不還原，列給使用者決定加進 \.gitignore 或 \.git\/info\/exclude/.test(reason), reason);
+check('沒有任務的 C → 放行', allowed(gd('C')));
+check('事件的 cwd 在 worktree 裡 → 一樣 block', blocked(gd('A', dtWt())));
 cleanTracked();
-fs.writeFileSync(path.join(dt, 'new.js'), 'x\n');
+fs.writeFileSync(path.join(dtWt(), 'new.js'), 'x\n');
 const gdNew = gd();
-check('探索中＋新建未追蹤檔 → block 且列出檔名', blocked(gdNew) && gdNew.json.reason.includes('new.js'), gdNew.out);
-fs.rmSync(path.join(dt, 'new.js'));
-fs.writeFileSync(path.join(dt, STATE, 'note.md'), 'x\n');
-check('只有 .doit/ 下的變更 → 放行', allowed(gd()));
-// 非 git 目錄：帶著同一份鎖定中的任務，git status 失敗 → 放行
-const ng = fs.mkdtempSync(path.join(os.tmpdir(), 'doit-nogit-'));
-fs.cpSync(path.join(dt, STATE), path.join(ng, STATE), { recursive: true });
-fs.writeFileSync(path.join(ng, 'a.js'), 'x\n');
-check('非 git 目錄（有鎖定任務）→ 放行', allowed(gd(ng)));
-fs.rmSync(ng, { recursive: true, force: true });
+check('探索中＋worktree 新建未追蹤檔 → block 且列出檔名', blocked(gdNew) && gdNew.json.reason.includes('new.js'), gdNew.out);
+fs.rmSync(path.join(dtWt(), 'new.js'));
 dirtyTracked();
-runLog(['--set', '狀態=待使用者', '--set', '下一步=等回答'], dt);
+runLog(['--set', '狀態=待使用者', '--set', '下一步=等回答'], dt, 'A');
 const gdWaitUser = gd();
-check('待使用者＋分支尚未建立＋有變更 → block，訊息寫計畫還沒批准', blocked(gdWaitUser) && ((gdWaitUser.json || {}).reason || '').includes('計畫還沒批准'), gdWaitUser.out);
-runLog(['--set', '狀態=已批准', '--set', '下一步=開分支'], dt);
+check('待使用者（還沒進過實作中）＋有變更 → block，訊息寫計畫還沒批准', blocked(gdWaitUser) && ((gdWaitUser.json || {}).reason || '').includes('計畫還沒批准'), gdWaitUser.out);
+runLog(['--set', '狀態=已批准', '--set', '下一步=改成實作中'], dt, 'A');
 const gdApproved = gd();
 const approvedReason = (gdApproved.json || {}).reason || '';
-check('已批准＋尚未建立＋有變更 → block，訊息寫已批准不寫計畫還沒批准', blocked(gdApproved) && approvedReason.includes('已批准但還沒開分支') && !approvedReason.includes('計畫還沒批准'), approvedReason);
-runLog(['--set', '分支=feat/x'], dt);
-check('已批准＋有分支名＋有變更 → 放行', allowed(gd()));
-runLog(['--set', '分支=feat/x', '--set', '狀態=待使用者', '--set', '下一步=等回答'], dt);
-check('分支已建立＋待使用者＋有變更 → 放行', allowed(gd()));
-runLog(['--close', '完成', '[紀錄] 門檻通過'], dt);
+check('已批准＋有變更 → block，訊息寫已批准不寫計畫還沒批准', blocked(gdApproved) && approvedReason.includes('已批准但狀態還沒改成「實作中」') && !approvedReason.includes('計畫還沒批准'), approvedReason);
+runLog(['--set', '狀態=實作中', '--set', '下一步=做步驟 1'], dt, 'A');
+check('實作中＋有變更 → 放行', allowed(gd()));
+runLog(['--set', '狀態=待使用者', '--set', '下一步=等回答'], dt, 'A');
+check('進過實作中後回到待使用者＋有變更 → 放行', allowed(gd()));
+runLog(['--set', '狀態=已批准', '--set', '下一步=改成實作中'], dt, 'A');
+check('進過實作中後回到已批准＋有變更 → 仍 block', blocked(gd()));
+runLog(['--close', '完成', '[紀錄] 門檻通過'], dt, 'A');
 check('已完成＋有變更 → 放行', allowed(gd()));
-runLog(['--new', 'dirty-auto', '--set', '等級=低', '--set', '無人看管=是', '--set', '下一步=x'], dt);
-runLog(['--set', '分支=尚未建立'], dt);
+runLog(['--new', 'dirty-auto', '--set', '等級=低', '--set', '無人看管=是', '--set', '下一步=x'], dt, 'A');
+dirtyTracked();
 check('無人看管＋低＋有變更 → 放行', allowed(gd()));
-runLog(['--set', '等級=中'], dt);
+runLog(['--set', '等級=中'], dt, 'A');
 check('無人看管＋中＋有變更 → block', blocked(gd()));
-runLog(['--close', '中止', '[停止] 測試結束'], dt);
+runLog(['--close', '中止', '[停止] 測試結束'], dt, 'A');
 fs.rmSync(dt, { recursive: true, force: true });
 
 console.log('\n[13] log.js --timing：從時間戳算耗時');
@@ -765,7 +771,35 @@ fs.writeFileSync(oldTask, ['---', '狀態: 待批准', '等級: 中', '分支: �
 const lgActive = path.join(lg, STATE, 'ACTIVE');
 fs.writeFileSync(lgActive, 'old.md\n');
 check('舊任務 hooks 照舊找得到（待批准 → guard-edit 擋）', denied(run(path.join(HOOKS, 'guard-edit.js'), { ...editEvent(path.join(lg, 'src', 'a.js')), cwd: lg }, lg)));
-const lS = runLog(['--set', '下一步=legacy'], lg);
+// 舊格式任務對所有 session 生效，照改版前的規則：看主目錄、靠「分支尚未建立」判斷
+const lgEdit = (sid) => run(path.join(HOOKS, 'guard-edit.js'), editEvent(path.join(lg, 'src', 'a.js'), { cwd: lg, session_id: sid }), lg);
+const lgDirty = (sid, dir = lg) => run(path.join(HOOKS, 'guard-dirty.js'), { hook_event_name: 'PostToolUse', tool_name: 'Bash', cwd: dir, session_id: sid, tool_input: { command: 'x' }, tool_response: {} }, dir);
+const lgBlocked = (r) => (r.json || {}).decision === 'block';
+const lgCommit = (c, sid) => run(path.join(HOOKS, 'guard-commit.js'), bashEvent(c, { cwd: lg, session_id: sid }), lg);
+check('舊任務待批准：任何 session_id（X、Y）改主目錄檔都被擋', denied(lgEdit('X')) && denied(lgEdit('Y')) && denyMsg(lgEdit('X')).includes('old.md'), denyMsg(lgEdit('X')));
+check('舊任務待批准＋只有 .doit/ 下的變更 → guard-dirty 放行', allowed(lgDirty('X')));
+fs.writeFileSync(path.join(lg, 'README.md'), '# changed\n');
+const lgD1 = lgDirty('X');
+check('舊任務待批准＋分支尚未建立＋主目錄有變更 → guard-dirty block，訊息寫計畫還沒批准', lgBlocked(lgD1) && lgD1.json.reason.includes('README.md') && lgD1.json.reason.includes('計畫還沒批准'), lgD1.out);
+// 非 git 目錄：帶著同一份鎖定中的任務，git status 失敗 → 放行
+const ng = fs.mkdtempSync(path.join(os.tmpdir(), 'doit-nogit-'));
+fs.cpSync(path.join(lg, STATE), path.join(ng, STATE), { recursive: true });
+fs.writeFileSync(path.join(ng, 'a.js'), 'x\n');
+check('非 git 目錄（有鎖定的舊任務）→ guard-dirty 放行', allowed(lgDirty('X', ng)));
+fs.rmSync(ng, { recursive: true, force: true });
+runLog(['--set', '狀態=已批准', '--set', '下一步=開分支'], lg);
+check('舊任務已批准＋分支尚未建立 edit 被擋，訊息含開分支', denied(lgEdit('X')) && denyMsg(lgEdit('X')).includes('開分支') && denyMsg(lgEdit('X')).includes('--set 分支='), denyMsg(lgEdit('X')));
+const lgD2 = lgDirty('X');
+check('舊任務已批准＋分支尚未建立＋有變更 → guard-dirty block，訊息寫已批准但還沒開分支', lgBlocked(lgD2) && lgD2.json.reason.includes('已批准但還沒開分支') && !lgD2.json.reason.includes('計畫還沒批准'), lgD2.out);
+runLog(['--set', '分支=feat/x'], lg);
+check('舊任務已批准＋有分支名：edit 放行、guard-dirty 放行', allowed(lgEdit('X')) && allowed(lgDirty('X')));
+runLog(['--set', '狀態=待使用者', '--set', '下一步=等回答'], lg);
+check('舊任務分支已建立＋待使用者＋有變更 → guard-dirty 放行', allowed(lgDirty('X')));
+runLog(['--set', '狀態=實作中', '--set', '下一步=做步驟 1'], lg);
+check('舊任務實作中：任何 session_id（X、Y）改主目錄檔都放行', allowed(lgEdit('X')) && allowed(lgEdit('Y')));
+check('舊任務不做 commit 目標檢查：主目錄不帶 -C 的 wip commit 放行，交付 commit 與 push 仍擋', allowed(lgCommit('git commit -m "wip: x"', 'X')) && denied(lgCommit('git commit -m "feat: x"', 'X')) && denied(lgCommit(`git -C "${lg}" push`, 'X')));
+fs.writeFileSync(path.join(lg, 'README.md'), '# test\n');
+const lS =runLog(['--set', '下一步=legacy'], lg);
 check('只有舊 ACTIVE 時 --set 寫得進舊任務', lS.code === 0 && fieldOf(oldTask, '下一步') === 'legacy', lS.err);
 const lSA = runLog(['--set', '下一步=fromA'], lg, 'A');
 check('舊任務對所有 session 生效：沒有自己任務的 A --set 寫進舊任務、--show 顯示它', lSA.code === 0 && fieldOf(oldTask, '下一步') === 'fromA' && runLog(['--show'], lg, 'A').out.includes('檔案: .doit/tasks/old.md\n'), lSA.err);
@@ -777,13 +811,109 @@ const lN1 = runLog(['--new', 'n1'], lg, 'A');
 check('舊任務存在時 A --new 仍成功，ACTIVE 檔與 sessions 目錄並存', lN1.code === 0 && fs.readFileSync(lgActive, 'utf8') === 'old.md\n' && ptrText('A', lg) === tname('n1') && git(['status', '--porcelain'], lg).stdout.trim() === '', lN1.err);
 runLog(['--set', '下一步=mine'], lg, 'A');
 check('並存時 A 的 --set 作用在 A 自己的任務', field('n1', '下一步', lg) === 'mine' && fieldOf(oldTask, '下一步') === 'fromA');
+// 這時舊任務是實作中（主目錄放行）、A 的 n1 是探索中
+check('並存時 A 的 hook 作用在 A 自己的任務（探索中 → 改主目錄檔被擋，訊息是 n1）', denied(lgEdit('A')) && denyMsg(lgEdit('A')).includes(tname('n1')), denyMsg(lgEdit('A')));
+check('並存時沒有任務的 C 套用舊任務的規則（實作中 → 放行）', allowed(lgEdit('C')));
+runLog(['--set', '狀態=待批准', '--set', '下一步=等批准'], lg);
+check('並存時舊任務改回待批准 → C 被擋（訊息是 old.md），A 仍照 n1', denied(lgEdit('C')) && denyMsg(lgEdit('C')).includes('old.md') && denyMsg(lgEdit('A')).includes(tname('n1')), denyMsg(lgEdit('C')));
+const lgStart = (run(path.join(HOOKS, 'session-start.js'), startEvent({ cwd: lg, session_id: 'C' }), lg).json || { hookSpecificOutput: {} }).hookSpecificOutput.additionalContext || '';
+check('session-start 同時列出舊任務與 A 的任務', lgStart.includes('old.md') && lgStart.includes(tname('n1')) && lgStart.includes(`.doit/worktrees/${day}-n1`), lgStart);
 runLog(['--close', '完成', '[紀錄] 門檻通過'], lg);
 const lR = runLog(['--set', '狀態=待審查', '--set', '下一步=修交付 commit 失敗'], lg);
 check('舊任務結束後仍可改回待審查', lR.code === 0 && fieldOf(oldTask, '狀態') === '待審查', lR.err);
 runLog(['--close', '完成', '[紀錄] 門檻通過'], lg);
 const lN2 = runLog(['--new', 'n2'], lg);
 check('沒有 CLAUDE_CODE_SESSION_ID 時 --new 建立 .doit/sessions/nosession', lN2.code === 0 && ptrText('nosession', lg) === tname('n2') && fs.existsSync(lgActive), lN2.err);
+check('nosession 任務（探索中）對任何 session_id 生效：Z 改主目錄檔被擋，訊息是 n2', denied(lgEdit('Z')) && denyMsg(lgEdit('Z')).includes(tname('n2')), denyMsg(lgEdit('Z')));
+check('nosession 任務：Z 的 wip commit 被擋（計畫尚未批准）', denied(lgCommit(`git -C "${wt('n2', lg)}" commit -m "wip: x"`, 'Z')));
+check('nosession 任務：有自己任務的 A 仍照自己的 n1', denyMsg(lgEdit('A')).includes(tname('n1')), denyMsg(lgEdit('A')));
+runLog(['--set', '下一步='], lg);
+const lgStop = (lines, sid) => run(path.join(HOOKS, 'guard-stop.js'), stopEvent(false, { cwd: lg, session_id: sid, transcript_path: transcript(lines) }), lg);
+check('nosession 任務「下一步」空：寫過任務的 Z 被擋、純問答的 Z 放行（保留對話紀錄掃描）', (lgStop([`${LJ} --set "下一步=x"`], 'Z').json || {}).decision === 'block' && allowed(lgStop(['ls src'], 'Z')));
+
+// log.js 兩個缺口：--show 顯示已結束任務時也列可接手清單；沒有 session id 不能 --claim
+runLog(['--close', '中止', '[停止] 測試結束'], lg);
+const lShow = runLog(['--show'], lg, 'Q');
+check('舊 ACTIVE 與 nosession 都已結束時，新 session 的 --show 顯示舊任務並列出可接手的 n1', lShow.code === 0 && lShow.out.includes('檔案: .doit/tasks/old.md\n') && lShow.out.includes('--claim <任務檔名>') && lShow.out.includes(`${tname('n1')}（狀態「探索中」`), lShow.out + lShow.err);
+check('--show 顯示的任務未結束時不列可接手清單', !runLog(['--show'], lg, 'A').out.includes('--claim'));
+const lClaimNo = runLog(['--claim', tname('n1')], lg);
+check('沒有 session id 的 --claim 被拒，訊息含 CLAUDE_CODE_SESSION_ID，指標不變', lClaimNo.code === 1 && lClaimNo.err.includes('CLAUDE_CODE_SESSION_ID') && ptrText('A', lg) === tname('n1') && ptrText('nosession', lg) === tname('n2'), lClaimNo.err);
 fs.rmSync(lg, { recursive: true, force: true });
+
+console.log('\n[16] hooks 依 session 與 worktree 位置判斷');
+const hk = mkRepo('doit-hooks-');
+const hkTop = git(['rev-parse', '--show-toplevel'], hk).stdout.trim();
+runLog(['--new', 'a', '--set', '下一步=探索'], hk, 'A');
+runLog(['--new', 'b', '--set', '下一步=探索'], hk, 'B');
+// W：A 的 worktree 絕對路徑（正斜線）
+const W = `${hkTop}/.doit/worktrees/${day}-a`;
+const hkMain = path.join(hk, 'src', 'a.js');
+const hkWt = path.join(wt('a', hk), 'src', 'a.js');
+const hkEdit = (file, sid, extra) => run(path.join(HOOKS, 'guard-edit.js'), editEvent(file, { cwd: hk, session_id: sid, ...extra }), hk);
+const hkCommit = (c, sid = 'A', cwd = hk) => run(path.join(HOOKS, 'guard-commit.js'), bashEvent(c, { cwd, session_id: sid }), hk);
+const setA = (status) => runLog(['--set', `狀態=${status}`, '--set', '下一步=x'], hk, 'A');
+const inWtCwd = { cwd: wt('a', hk) };
+const sub = { agent_id: 'agent-1' };
+
+const hkStart = (run(path.join(HOOKS, 'session-start.js'), startEvent({ cwd: hk, session_id: 'C' }), hk).json || { hookSpecificOutput: {} }).hookSpecificOutput.additionalContext || '';
+check('session-start：a、b 兩個未結束任務的檔名都列出，並指向 /doit:resume', hkStart.includes(tname('a')) && hkStart.includes(tname('b')) && hkStart.includes('/doit:resume'), hkStart);
+
+// 探索中
+check('4a A 探索中改主目錄 src/a.js 被擋（計畫尚未批准）', denied(hkEdit(hkMain, 'A')) && denyMsg(hkEdit(hkMain, 'A')).includes('計畫尚未批准'), denyMsg(hkEdit(hkMain, 'A')));
+check('4b A 探索中改自己 worktree 的 src/a.js 被擋', denied(hkEdit(hkWt, 'A')) && denyMsg(hkEdit(hkWt, 'A')).includes('計畫尚未批准'));
+check('4e 沒有任務的 C 改主目錄檔放行', allowed(hkEdit(hkMain, 'C')));
+check('4f C 改 A 探索中的 worktree 檔被擋，訊息是 A 的任務', denied(hkEdit(hkWt, 'C')) && denyMsg(hkEdit(hkWt, 'C')).includes(tname('a')), denyMsg(hkEdit(hkWt, 'C')));
+check('4g 任何 session（A、C）改 .doit/tasks/x.md 放行', allowed(hkEdit(path.join(hk, STATE, 'tasks', 'x.md'), 'A')) && allowed(hkEdit(path.join(hk, STATE, 'tasks', 'x.md'), 'C')));
+check('4k 探索中：事件帶 agent_id 且 session_id 是 A → 同 A（主目錄與 worktree 都擋）', denied(hkEdit(hkMain, 'A', sub)) && denied(hkEdit(hkWt, 'A', sub)));
+check('13a 事件 cwd 在 A 的 worktree：A 探索中改主目錄檔仍被擋', denied(hkEdit(hkMain, 'A', inWtCwd)));
+check('worktree 目錄沒有對應任務檔 → 放行', allowed(hkEdit(path.join(hk, STATE, 'worktrees', 'nope', 'a.js'), 'A')));
+check('5 A 探索中 git -C W commit -m "wip: x" 被擋', denied(hkCommit(`git -C ${W} commit -m "wip: x"`)));
+
+// 下一步空：自己指標指到的任務直接擋，不掃對話紀錄
+runLog(['--set', '下一步='], hk, 'A');
+const hkStop = (sid, extra) => run(path.join(HOOKS, 'guard-stop.js'), stopEvent(false, { cwd: hk, session_id: sid, ...extra }), hk);
+check('7 A「下一步」空 → stop block（事件不帶 transcript_path）', (hkStop('A').json || {}).decision === 'block' && hkStop('A').json.reason.includes(tname('a')), hkStop('A').out);
+check('7 A「下一步」空 → 對話紀錄是純問答也 block（不掃紀錄）', (hkStop('A', { transcript_path: transcript(['ls src']) }).json || {}).decision === 'block');
+check('7 沒有任務的 C → stop 放行', allowed(hkStop('C')));
+check('7 B 的「下一步」有值 → stop 放行（不受 A 影響）', allowed(hkStop('B')));
+
+setA('已批准');
+const hkAppr = hkEdit(hkWt, 'A');
+check('4h A 已批准改自己 worktree 的檔被擋，訊息含「狀態=實作中」', denied(hkAppr) && denyMsg(hkAppr).includes('狀態=實作中'), denyMsg(hkAppr));
+check('A 已批准改主目錄檔被擋，訊息含「狀態=實作中」', denied(hkEdit(hkMain, 'A')) && denyMsg(hkEdit(hkMain, 'A')).includes('狀態=實作中'));
+
+setA('實作中');
+const hkMainMsg = denyMsg(hkEdit(hkMain, 'A'));
+check('4c A 實作中改自己 worktree 的檔放行', allowed(hkEdit(hkWt, 'A')));
+check('4d A 實作中改主目錄 src/a.js 被擋，訊息含 worktree 裡的對應路徑', denied(hkEdit(hkMain, 'A')) && hkMainMsg.includes(`${W}/src/a.js`), hkMainMsg);
+check('4k 實作中：事件帶 agent_id 且 session_id 是 A → 同 A（worktree 放行、主目錄擋）', allowed(hkEdit(hkWt, 'A', sub)) && denied(hkEdit(hkMain, 'A', sub)));
+check('13c 事件 cwd 在 A 的 worktree：A 實作中改自己 worktree 的檔放行', allowed(hkEdit(hkWt, 'A', inWtCwd)));
+check('13d 事件 cwd 在 A 的 worktree：A 實作中改主目錄檔被擋，訊息含 worktree 路徑', denied(hkEdit(hkMain, 'A', inWtCwd)) && denyMsg(hkEdit(hkMain, 'A', inWtCwd)).includes(`${W}/src/a.js`));
+check('C 改 A 實作中的 worktree 檔放行、改 B 探索中的 worktree 檔被擋', allowed(hkEdit(hkWt, 'C')) && denied(hkEdit(path.join(wt('b', hk), 'src', 'a.js'), 'C')));
+
+// guard-commit：A 實作中
+const Wflip = W.replace(/\//g, '\\').replace(/^[a-zA-Z]:/, (d) => (d === d.toUpperCase() ? d.toLowerCase() : d.toUpperCase()));
+check('5 git -C W commit -m "wip: x" 放行', allowed(hkCommit(`git -C ${W} commit -m "wip: x"`)));
+check('5 git -C "W"（路徑帶雙引號）wip commit 放行', allowed(hkCommit(`git -C "${W}" commit -m "wip: x"`)));
+check('5 git -C "W" commit -m "feat: x" 被擋', denied(hkCommit(`git -C "${W}" commit -m "feat: x"`)));
+check('5 git -C "W" push 被擋', denied(hkCommit(`git -C "${W}" push`)));
+check('5 git -C "W" merge x 被擋', denied(hkCommit(`git -C "${W}" merge x`)));
+check('5 cwd 在主目錄、-C 是相對路徑 .doit/worktrees/<任務> 的 wip commit 放行', allowed(hkCommit(`git -C .doit/worktrees/${day}-a commit -m "wip: x"`)));
+check('5 W 改成反斜線、磁碟代號換大小寫仍放行', Wflip !== W && allowed(hkCommit(`git -C "${Wflip}" commit -m "wip: x"`)), Wflip);
+const hkNoC = hkCommit('git commit -m "wip: x"');
+check('5 不帶 -C 且 cwd 在主目錄的 wip commit 被擋，訊息含 git -C 與 W', denied(hkNoC) && denyMsg(hkNoC).includes(`git -C "${W}"`), denyMsg(hkNoC));
+check('5 -C <主目錄絕對路徑> 的 wip commit 被擋', denied(hkCommit(`git -C "${hkTop}" commit -m "wip: x"`)));
+check('5 -C <B 的 worktree> 的 wip commit 被擋', denied(hkCommit(`git -C "${hkTop}/.doit/worktrees/${day}-b" commit -m "wip: x"`)));
+check('5 cwd 是 W、不帶 -C 的 wip commit 放行', allowed(hkCommit('git commit -m "wip: x"', 'A', wt('a', hk))));
+check('5 cwd 是 W 且 -C ../../..（解析後是主目錄）的 wip commit 被擋', denied(hkCommit('git -C ../../.. commit -m "wip: x"', 'A', wt('a', hk))));
+check('5 bash -c 內不帶 -C 的 wip commit（cwd 在主目錄）被擋，帶 -C W 放行', denied(hkCommit(`bash -c "git commit -m 'wip: x'"`)) && allowed(hkCommit(`bash -c "git -C '${W}' commit -m 'wip: x'"`)));
+check('5 沒有任務的 C：git commit -m "feat: x" 與 git push 放行', allowed(hkCommit('git commit -m "feat: x"', 'C')) && allowed(hkCommit('git push', 'C')));
+
+setA('待審查');
+check('4i A 待審查改自己 worktree 的檔放行、改主目錄檔被擋', allowed(hkEdit(hkWt, 'A')) && denied(hkEdit(hkMain, 'A')));
+runLog(['--close', '完成', '[紀錄] 門檻通過'], hk, 'A');
+check('4j A 完成後改主目錄檔放行', allowed(hkEdit(hkMain, 'A')));
+fs.rmSync(hk, { recursive: true, force: true });
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(failures ? `\n${failures} 個失敗` : '\n全部通過');

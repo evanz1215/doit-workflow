@@ -93,11 +93,9 @@ function sessionKey(id) {
   return /^[\w-]+$/.test(String(id || '')) ? String(id) : NO_SESSION;
 }
 
-// 讀指標檔（內容是任務檔名）指向的任務；指標或任務檔不存在回 null
-function readPointed(root, pointerPath) {
-  if (!root || !fs.existsSync(pointerPath)) return null;
-  const name = fs.readFileSync(pointerPath, 'utf8').trim();
-  if (!name) return null;
+// 依任務檔名讀任務；任務檔不存在回 null
+function readTask(root, name) {
+  if (!root || !name) return null;
   const taskPath = path.join(wfDir(root), 'tasks', name);
   if (!fs.existsSync(taskPath)) return null;
   const text = fs.readFileSync(taskPath, 'utf8');
@@ -105,12 +103,34 @@ function readPointed(root, pointerPath) {
   return { name, taskPath, fields, headerEnd, lines, text };
 }
 
+// 讀指標檔（內容是任務檔名）指向的任務；指標或任務檔不存在回 null
+function readPointed(root, pointerPath) {
+  if (!root || !fs.existsSync(pointerPath)) return null;
+  return readTask(root, fs.readFileSync(pointerPath, 'utf8').trim());
+}
+
 function readPointer(root, key) {
   return readPointed(root, path.join(wfDir(root || ''), SESSIONS_DIR, sessionKey(key)));
 }
 
+// 舊格式：.doit/ACTIVE 指向的任務，對所有 session 生效
+function readLegacy(root) {
+  return readPointed(root, path.join(wfDir(root || ''), ACTIVE_FILE));
+}
+
 function isClosed(task) {
   return !task || CLOSED_STATUSES.includes(task.fields['狀態']);
+}
+
+// 任務 worktree 的絕對路徑；舊格式任務沒有 worktree 欄，回 ''
+function worktreeOf(root, task) {
+  const w = task.fields['worktree'];
+  return w ? path.resolve(root, w) : '';
+}
+
+// 進過「實作中」：看 log.js 改狀態時自動寫的紀錄行
+function everImplemented(task) {
+  return task.lines.some((l) => l.endsWith(`[紀錄] 狀態 → ${STATUS.IMPLEMENTING}`));
 }
 
 // 找任務的順序：自己 session 的未結束任務 → nosession 的 → 舊 ACTIVE 的（後兩種對所有 session 生效）。
@@ -119,14 +139,9 @@ function findTask(root, key) {
   if (!root) return null;
   const own = readPointer(root, key);
   if (!isClosed(own)) return own;
-  const legacy = readPointed(root, path.join(wfDir(root), ACTIVE_FILE));
+  const legacy = readLegacy(root);
   for (const t of [readPointer(root, NO_SESSION), legacy]) if (!isClosed(t)) return t;
   return own || legacy;
-}
-
-// 不帶 session 的查法，給還沒改成依 session 判斷的 hooks 用
-function readActiveTask(root) {
-  return findTask(root, NO_SESSION);
 }
 
 // 所有指向未結束任務的指標
@@ -150,17 +165,20 @@ function isOutsideProject(root, filePath) {
   return rel.startsWith('..') || path.isAbsolute(rel);
 }
 
+// 去皮後引號字串的佔位字元：不是空白，帶引號的參數才仍是一個 token（git -C "<路徑>" push 的路徑不會消失）
+const QUOTED = '\u0001';
+
 // 把 shell 指令「去皮」：移除 heredoc 內文與引號字串，只留真正的指令結構。
 // 用在判斷 git push / merge / commit 時，避免 commit 訊息或紀錄文字裡的字被誤判。
 function stripShellLiterals(cmd) {
   let s = String(cmd);
-  // 用等長空白取代，讓去皮後的位置能對回原始指令（guard-commit 逐個 commit 切段要用）
-  const blank = (m) => ' '.repeat(m.length);
+  // 取代後等長，讓去皮後的位置能對回原始指令（guard-commit 逐個 commit 切段、取回 -C 的值要用）
   // heredoc：<<'EOF' ... EOF、<<EOF ... EOF、<<-EOF
-  s = s.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, blank);
+  s = s.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, (m) => ' '.repeat(m.length));
   // 雙引號與單引號字串
-  s = s.replace(/"(?:[^"\\]|\\.)*"/g, blank);
-  s = s.replace(/'[^']*'/g, blank);
+  const quoted = (m) => QUOTED.repeat(m.length);
+  s = s.replace(/"(?:[^"\\]|\\.)*"/g, quoted);
+  s = s.replace(/'[^']*'/g, quoted);
   return s;
 }
 
@@ -200,8 +218,8 @@ function nowStamp() {
 
 module.exports = {
   WF_DIR, ACTIVE_FILE, SESSIONS_DIR, NO_SESSION, GLOBAL_LESSONS, STATUS, ALL_STATUSES, LOCKED_STATUSES, CLOSED_STATUSES, TIERS,
-  readStdinJson, normalize, findProjectRoot, wfDir, parseFrontmatter, readActiveTask,
-  mainRoot, sessionKey, readPointer, findTask, listOpenTasks,
-  isClosed, isUnderWfDir, isOutsideProject, stripShellLiterals,
+  readStdinJson, normalize, findProjectRoot, wfDir, parseFrontmatter,
+  mainRoot, sessionKey, readTask, readPointer, readLegacy, findTask, listOpenTasks,
+  isClosed, worktreeOf, everImplemented, isUnderWfDir, isOutsideProject, QUOTED, stripShellLiterals,
   denyPreToolUse, allow, blockStop, sessionContext, nowStamp,
 };

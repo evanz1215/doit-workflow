@@ -16,8 +16,8 @@ const HELP = `log.js：doit 任務檔寫入工具
   node log.js --new <slug> [--set 欄位=值 ...]        建立 worktree（.doit/worktrees/<日期>-<slug>，分支 <類型>/<slug>，沒給類型用 doit/<slug>）、
                                                        任務檔與這個 session 的指標 .doit/sessions/<session id>（自動把 .doit/ 加進 .git/info/exclude）
   node log.js [--set 欄位=值 ...] "[標籤] 文字" ...     追加紀錄行到「## 紀錄」小節、更新頂端欄位
-  node log.js --show                                   印出這個 session 的任務頂端欄位與檔案路徑；沒有任務時列出其他 session 未結束、可接手的任務
-  node log.js --claim <任務檔名>                        把別的 session 未結束的任務接手到這個 session（不給名稱會列出可接手的任務）
+  node log.js --show                                   印出這個 session 的任務頂端欄位與檔案路徑；沒有任務或任務已結束時列出其他 session 未結束、可接手的任務
+  node log.js --claim <任務檔名>                        把別的 session 未結束的任務接手到這個 session（不給名稱會列出可接手的任務；需要 CLAUDE_CODE_SESSION_ID）
   node log.js --timing [--all]                         從紀錄行時間戳算各階段耗時、每步耗時、審查輪數；--all 彙整 .doit/tasks 與 archive（使用者手動搬入，doit 不會自動寫入）下所有任務
   node log.js --close 完成|中止 ["[標籤] 文字"]         結束任務（狀態改為完成／中止）
   node log.js --lessons                                印出專案與全域教訓檔內容
@@ -568,6 +568,8 @@ function main() {
   const claimable = () => lib.listOpenTasks(root).filter((p) => p.session !== lib.NO_SESSION && p.session !== SESSION);
 
   if (args.claim !== undefined) {
+    // 沒有 session id 時指標會寫到 nosession，等於把別人的任務變成對所有 session 生效
+    if (SESSION === lib.NO_SESSION) die('--claim 需要環境變數 CLAUDE_CODE_SESSION_ID（這個 session 的 id）；取不到時不能接手');
     const names = [...new Set(claimable().map((p) => p.name))];
     if (!args.claim) die(`--claim 需要任務檔名。可接手的任務：${names.join('、') || '（無）'}`);
     if (!fs.existsSync(path.join(dir, 'tasks', path.basename(args.claim)))) die(`任務檔不存在：${args.claim}。可接手的任務：${names.join('、') || '（無）'}`);
@@ -588,20 +590,19 @@ function main() {
 
   // 寫入對象：自己的指標存在就是它（即使已結束，交付 commit 失敗後要能改回待審查），不存在才用共用的
   const task = args.show ? lib.findTask(root, SESSION) : lib.readPointer(root, SESSION) || lib.findTask(root, SESSION);
-  if (!task && args.show) {
+  if (args.show) {
     // 階段 0 用 --show 檢查有沒有可接續的任務，「沒有」是正常結果，不算錯誤
-    process.stdout.write('（無進行中任務：這個 session 沒有任務指標，也沒有共用的任務）\n');
-    const others = claimable();
+    if (!task) process.stdout.write('（無進行中任務：這個 session 沒有任務指標，也沒有共用的任務）\n');
+    else {
+      for (const [k, v] of Object.entries(task.fields)) process.stdout.write(`${k}: ${v}\n`);
+      process.stdout.write(`檔案: ${lib.normalize(path.relative(root, task.taskPath))}\n`);
+    }
+    // 顯示的任務已結束時也列：否則舊 ACTIVE 已結束的 repo 裡，新 session 永遠看不到可接手清單
+    const others = lib.isClosed(task) ? claimable() : [];
     if (others.length) process.stdout.write('其他 session 未結束、可用 --claim <任務檔名> 接手的任務：\n' + others.map((p) => `  ${p.name}（狀態「${p.status}」，worktree ${p.worktree}）\n`).join(''));
     return;
   }
   if (!task) die('沒有進行中的任務（這個 session 沒有任務指標，也沒有共用的任務；--show 可列出能接手的任務）');
-
-  if (args.show) {
-    for (const [k, v] of Object.entries(task.fields)) process.stdout.write(`${k}: ${v}\n`);
-    process.stdout.write(`檔案: ${lib.normalize(path.relative(root, task.taskPath))}\n`);
-    return;
-  }
 
   if (args.close) args.sets.push(['狀態', args.close]);
   if (!args.sets.length && !args.lines.length) die('沒有要做的事：給 --set 或至少一行紀錄（--help 看用法）');

@@ -2,7 +2,8 @@
 'use strict';
 // Stop
 // 硬規則 3：有進行中的任務時，離開前必須更新「下一步」。
-// 只在這個 session 用 log.js 寫過任務時才擋（見 sessionTouchedTask）。
+// 只看這個 session 的任務：自己指標指到的任務直接擋；
+// nosession 與舊格式任務對所有 session 生效，只在這個 session 用 log.js 寫過任務時才擋（見 sessionTouchedTask）。
 
 const fs = require('fs');
 const path = require('path');
@@ -13,11 +14,14 @@ const input = lib.readStdinJson();
 if (input.stop_hook_active) lib.allow();
 
 const cwd = input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
-const root = lib.findProjectRoot(cwd);
-const task = lib.readActiveTask(root);
+const root = lib.mainRoot(cwd);
+const key = lib.sessionKey(input.session_id);
+const task = lib.findTask(root, key);
 if (lib.isClosed(task)) lib.allow();
+const own = lib.readPointer(root, key);
+const mine = key !== lib.NO_SESSION && !!task.fields['worktree'] && !!own && own.name === task.name;
 
-// 只擋「這個 session 有動過任務」的情況。一個純問答 session（沒跑過 log.js、沒載入 doit skill）
+// 共用任務只擋「這個 session 有動過任務」的情況。一個純問答 session（沒跑過 log.js、沒載入 doit skill）
 // 不該被要求替別的 session 填下一步，它也沒有依據可填。
 // 判斷方式：對話紀錄的工具指令（"command" 欄位）跑過會寫任務的 log.js（--new、--set、--close 或紀錄行）。
 // 唯讀指令（--lessons、--show 等）與文字裡提到的 log.js 不算。讀不到紀錄就維持嚴格。
@@ -43,7 +47,7 @@ function sessionTouchedTask() {
 const next = (task.fields['下一步'] || '').trim();
 const status = task.fields['狀態'] || '';
 
-if ((!next || next === '無' || next === '-') && sessionTouchedTask()) {
+if ((!next || next === '無' || next === '-') && (mine || sessionTouchedTask())) {
   const logJs = lib.normalize(path.join(process.env.CLAUDE_PLUGIN_ROOT || path.resolve(__dirname, '..'), 'tools', 'log.js'));
   lib.blockStop(
     `[doit] 任務 ${task.name}（狀態「${status}」）的「下一步」欄位是空的。` +
