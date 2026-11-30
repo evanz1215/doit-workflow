@@ -37,7 +37,7 @@ base: main
 頂端欄位與紀錄行**只能用 `log.js` 寫**（`log.js --help` 看用法）。「需求原文」「基準檢查」「影響範圍」的內容與 `## 計畫 vN` 小節直接用 Edit 寫：前三節填在對應標題下，計畫追加到檔尾。`.doit/` 不是敏感目錄，Edit 不會被擋。
 
 - **位置與指標**：任務檔在主目錄的 `.doit/tasks/<日期>-<slug>.md`；每個 session 的指標是 `.doit/sessions/<session id>`，指向這個 session 的任務。`.doit/` 只在主目錄，worktree 裡沒有；log.js 在哪裡執行都讀寫主目錄那一份。
-- **`分支` 與 `worktree`**：由 `log.js --new` 建立時填。`分支` 是 `<類型>/<slug>`；`worktree` 是相對主目錄的路徑（例如 `.doit/worktrees/20261127-add-paging`），絕對路徑是主目錄加這一欄。`base` 與 `起始SHA` 沒給時也由它填主目錄目前的分支與 HEAD。
+- **`分支` 與 `worktree`**：由 `log.js --new` 建立時填。`分支` 是 `<類型>/<slug>`；`worktree` 是相對主目錄的路徑（例如 `.doit/worktrees/20261127-add-paging`），絕對路徑是主目錄加這一欄。`base` 與 `起始SHA` 沒給時也由它填：主目錄被另一個未結束任務佔用而要建 worktree 時，取那個任務的 base 與它的 HEAD；其餘取主目錄目前的分支與 HEAD。
 - **沒有 worktree 的任務**：設定 `worktree=off`（預設），或 `auto` 而主目錄沒被佔用時，`--new` 不建 worktree，`worktree` 欄空白、`分支: 尚未建立`，在主目錄的分支上做、批准後要先開分支。`.doit/ACTIVE` 指向、沒有 `worktree` 欄的舊格式任務也照這個規則做完，差別是它對所有 session 生效。
 
 ## 計畫格式

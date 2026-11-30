@@ -50,8 +50,8 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
   批准      無 | v1「使用者原話」
   分支      <分支名>（--new 建 worktree 時填；舊格式任務可能是「尚未建立」）
   worktree  worktree 相對主目錄的路徑（--new 填，例如 .doit/worktrees/20261127-a；舊格式任務沒有這一欄）
-  base      base 分支（--new 沒給時填主目錄目前的分支）
-  起始SHA   worktree 的起點（--new 沒給時填主目錄的 HEAD）
+  base      base 分支（--new 沒給時填主目錄目前的分支；主目錄被另一個未結束任務佔用而要建 worktree 時填那個任務的 base）
+  起始SHA   worktree 的起點（--new 沒給時填主目錄的 HEAD；主目錄被佔用而要建 worktree 時填那個任務 base 的 HEAD）
   下一步    一句話，接續時第一件要做的事（Stop hook 檢查它不能為空）
             --set 狀態 改成不同的值（完成、中止除外）而同一次沒帶 --set 下一步=… 時，下一步會被清空；
             改狀態時請一起寫下一步
@@ -534,6 +534,17 @@ function main() {
 
     // 先建 worktree，成功才寫指標與任務檔；寫入失敗會把 worktree 與分支收掉，不留殘骸
     const git = (a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    // 主目錄被佔用時它目前的分支是那個任務的（可能做到一半），起點改用那個任務的 base
+    const occBase = useWt && occupied.length ? (lib.readTask(root, occupied[0]) || { fields: {} }).fields['base'] || '' : '';
+    const startBase = useWt && occupied.length ? fields['base'] || (occBase === 'HEAD' ? '' : occBase) : '';
+    if (startBase) {
+      fields['base'] = startBase;
+      try {
+        fields['起始SHA'] = fields['起始SHA'] || git(['rev-parse', '--verify', `${startBase}^{commit}`]);
+      } catch {
+        die(`主目錄被任務 ${occupied[0]} 佔用，新任務的 base 分支 ${startBase} 不存在；用 --set base=<分支> --set 起始SHA=<完整 sha> 指定新任務的起點`);
+      }
+    }
     try {
       fields['起始SHA'] = fields['起始SHA'] || git(['rev-parse', 'HEAD']);
       fields['base'] = fields['base'] || git(['branch', '--show-current']) || 'HEAD';

@@ -201,9 +201,9 @@ Claude Code 會在執行前靜態檢查 Bash 指令，複合指令常被擋下�
   - 別的 session 有未結束任務（輸出列了可接手的任務）：照樣開新任務，不停下問；前置回報多列一行「其他未結束任務：<檔名、狀態>」。
   - 自己這個 session 已有未結束任務：`--new` 會被拒。告訴使用者先 `/doit:resume` 做完或 `/doit:abort` 中止，停下，不建立任務檔。
 - **沒有 worktree 的任務**（設定 `off`，或 `auto` 而主目錄沒被佔用）：主目錄 `git status --porcelain` 必須為空（`.doit/` 已排除），不乾淨就請使用者自己 commit 或 stash，不要替使用者決定；依賴裝在主目錄、基準在主目錄跑，下面兩條「在 worktree 裡」換成主目錄；基準跑完再看一次 `git status --porcelain`，有產物照「基準產物」處理。`--new` 的輸出寫「worktree: 無」就是這種任務。
-- **主目錄有未 commit 的變更時不停下**（只適用於會建 worktree 的任務）：在主目錄跑 `git status --porcelain`（`.doit/` 已排除）。有輸出也不要求使用者先 commit 或 stash：worktree 從 HEAD 建立，不含那些變更。前置回報列出這些檔案，建任務後記一行 `[紀錄] 主目錄未 commit 的檔案：<清單>`；探索完若它們與影響範圍重疊，在階段 2 列為阻擋型疑問。
+- **主目錄有未 commit 的變更時不停下**（只適用於會建 worktree 的任務）：在主目錄跑 `git status --porcelain`（`.doit/` 已排除）。有輸出也不要求使用者先 commit 或 stash：worktree 從起始SHA 建立（通常是主目錄的 HEAD；主目錄被另一個未結束任務佔用時是那個任務的 base），不含那些變更。主目錄被另一個未結束任務佔用時，主目錄未 commit 的變更是那個任務的，不列給使用者、不進重疊問題。其餘情況前置回報列出這些檔案，建任務後記一行 `[紀錄] 主目錄未 commit 的檔案：<清單>`；探索完若它們與影響範圍重疊，在階段 2 列為阻擋型疑問。
 - 建立任務檔：`log.js --new <slug> --set 類型=<type> --set "下一步=探索"`。類型：feat / fix / refactor / test / perf / docs / chore。
-  - 依設定 `worktree` 建 worktree 與分支，並印出 worktree 絕對路徑與分支名，記下來；印「worktree: 無」時沒有建，分支到階段 5 才開。`base` 與 `起始SHA` 沒給時由它填主目錄目前的分支與 HEAD。之後「完整變更」一律以起始 SHA 為基準。
+  - 依設定 `worktree` 建 worktree 與分支，並印出 worktree 絕對路徑與分支名，記下來；印「worktree: 無」時沒有建，分支到階段 5 才開。`base` 與 `起始SHA` 沒給時由它填：主目錄被另一個未結束任務佔用而要建 worktree 時，取那個任務的 base 與它的 HEAD；其餘取主目錄目前的分支與 HEAD。之後「完整變更」一律以起始 SHA 為基準。
   - 失敗（分支或 worktree 目錄已存在）時不會留下任務檔、指標或 worktree：照錯誤訊息換一個 slug 重跑。
   - **之後所有「專案路徑」指的是 worktree 絕對路徑**：讀程式碼、改檔、跑指令、git 指令都對 worktree（寫法見「Bash 指令寫法」）。任務檔仍在主目錄的 `.doit/tasks/`。
 - **在 worktree 裡安裝依賴**：worktree 是新的 checkout，沒有 `node_modules` 這類未追蹤的依賴目錄。依 lock 檔判斷安裝指令，用不改 lock 檔的指令（例如有 `package-lock.json` 就用 `npm ci`），寫成 `cd <worktree 絕對路徑> && <安裝指令>`，記下來源（哪個 lock 檔）。專案不需要安裝就略過並在 `## 基準檢查` 記一句。安裝失敗時把確切指令與錯誤記進 `## 基準檢查` 並在前置回報列出，不要改用會改 lock 檔的指令硬裝。
@@ -216,7 +216,7 @@ Claude Code 會在執行前靜態檢查 Bash 指令，複合指令常被擋下�
 
 ## 階段 1：探索（只讀不改）
 
-- 讀相關程式碼、類似的既有實作、相關測試。讀的是 worktree 裡的程式碼（與 HEAD 相同），不是主目錄的。範圍大時用 Explore subagent 平行搜。
+- 讀相關程式碼、類似的既有實作、相關測試。讀的是 worktree 裡的程式碼（與起始SHA 相同），不是主目錄的。範圍大時用 Explore subagent 平行搜。
 - 找出被修改函式／介面的**所有呼叫者**，寫進任務檔 `## 影響範圍`。這是分級依據。
 - 使用既有函式前看實際回傳值與錯誤路徑，不憑名稱猜。
 - 查外部文件前先看 lock 檔確認實際安裝版本。
@@ -230,15 +230,15 @@ Claude Code 會在執行前靜態檢查 Bash 指令，複合指令常被擋下�
 - **阻擋型**：答案若與猜測相反，計畫要重寫一半以上（做法、範圍、資料結構、對外行為）。**寫計畫前就問**。
 - **非阻擋型**：只影響細節、有合理預設。寫進計畫「假設」欄附預設做法。
 
-以下一律算阻擋型：刪除／覆寫／清除資料時是軟刪還是硬刪；新增權限規則時誰可以做；階段 0 記下的主目錄未 commit 檔案與影響範圍重疊（worktree 從 HEAD 建立、不含那些變更，問使用者要先 commit 再開始，還是確認從 HEAD 做）。
+以下一律算阻擋型：刪除／覆寫／清除資料時是軟刪還是硬刪；新增權限規則時誰可以做；階段 0 記下的主目錄未 commit 檔案與影響範圍重疊（worktree 從起始SHA 建立、不含那些變更，問使用者要先 commit 再開始，還是確認從起始SHA 做；主目錄被另一個未結束任務佔用時不適用，那些變更是那個任務的）。
 
 **主目錄未 commit 檔案與影響範圍重疊這一題，回答後怎麼做**：
 
-- **確認從 HEAD 做**：記一行 `[紀錄] 使用者確認從 HEAD 做，不含主目錄未 commit 的變更`，照常往下。
-- **先 commit 再開始**：等使用者在主目錄 commit 完，再把任務的 worktree 接到新的 HEAD。
+- **確認從起始SHA 做**：記一行 `[紀錄] 使用者確認從起始SHA 做，不含主目錄未 commit 的變更`，照常往下。
+- **先 commit 再開始**：等使用者在主目錄 commit 完，再把任務的 worktree 接到 base 分支新的 HEAD。
   1. 先確認 worktree 乾淨且任務分支上沒有自己的 commit：`git -C <worktree 絕對路徑> status --porcelain` 與 `git -C <worktree 絕對路徑> log --oneline <起始SHA>..HEAD` 都沒有輸出。有輸出就不要 reset，列出差異問使用者。
   2. `git -C <worktree 絕對路徑> reset --hard <base 分支>`。不要用 `git merge`：任務未完成時會被 hook 擋下。
-  3. `log.js --set 起始SHA=<主目錄新的 HEAD 完整 sha> "[紀錄] 使用者已在主目錄 commit，worktree 重設到 <base 分支>，起始SHA 更新"`。
+  3. `log.js --set 起始SHA=<git rev-parse <base 分支> 的完整 sha> "[紀錄] 使用者已在主目錄 commit，worktree 重設到 <base 分支>，起始SHA 更新"`。
   4. 重跑基準檢查，重看影響範圍裡被那次 commit 改到的檔案，再往下。
 
 規則：能從程式碼、文件、git log 查到的自己查；一次問完（最多 5 題）、每題附建議答案與理由；停下前 `--set 狀態=待使用者 --set "下一步=等釐清回答"`；最多兩輪，之後列為「未釐清（阻擋）」，批准時使用者必須逐項選。沒有阻擋型疑問就直接往下，不硬湊。

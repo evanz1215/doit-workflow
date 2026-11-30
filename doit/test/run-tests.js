@@ -562,7 +562,7 @@ textCheck('Bash 指令寫法：不依賴 cd、worktree 路徑絕對路徑、git 
   ['依環境而異（互動式會、headless 不會）', 'worktree 路徑一律寫絕對路徑', '**git 指令一律 `git -C <worktree 絕對路徑> …`**，含 `git add`、`git status`、`git diff`、`git commit`', '`cd <worktree 絕對路徑> && <指令>` 一條', '「一次呼叫只跑一條指令」的唯一例外', 'Read／Edit／Write 用 worktree 裡的絕對路徑'],
   ['`cd` 不會留']);
 textCheck('階段 0：依設定 worktree 建 worktree，base 與起始SHA 由 --new 填，失敗換 slug，專案路徑指 worktree', st0,
-  ['`log.js --new <slug> --set 類型=<type> --set "下一步=探索"`', '依設定 `worktree` 建 worktree 與分支，並印出 worktree 絕對路徑與分支名', '印「worktree: 無」時沒有建，分支到階段 5 才開', '`base` 與 `起始SHA` 沒給時由它填主目錄目前的分支與 HEAD', '換一個 slug 重跑', '**之後所有「專案路徑」指的是 worktree 絕對路徑**', '任務檔仍在主目錄的 `.doit/tasks/`'],
+  ['`log.js --new <slug> --set 類型=<type> --set "下一步=探索"`', '依設定 `worktree` 建 worktree 與分支，並印出 worktree 絕對路徑與分支名', '印「worktree: 無」時沒有建，分支到階段 5 才開', '`base` 與 `起始SHA` 沒給時由它填：主目錄被另一個未結束任務佔用而要建 worktree 時，取那個任務的 base 與它的 HEAD；其餘取主目錄目前的分支與 HEAD', '換一個 slug 重跑', '**之後所有「專案路徑」指的是 worktree 絕對路徑**', '任務檔仍在主目錄的 `.doit/tasks/`'],
   ['--set base=']);
 textCheck('worktree=off：沒有 worktree 的任務主目錄必須乾淨、在主目錄裝依賴與跑基準', st0,
   ['**沒有 worktree 的任務**（設定 `off`，或 `auto` 而主目錄沒被佔用）', '主目錄 `git status --porcelain` 必須為空', '不要替使用者決定', '依賴裝在主目錄、基準在主目錄跑', '（只適用於會建 worktree 的任務）']);
@@ -571,14 +571,19 @@ textCheck('任務檔與寫入工具：worktree 設定三個值與 off 時一次�
 const order0 = ['log.js" --config','`log.js --show` 看有沒有未結束的任務', '- 建立任務檔：', '- **在 worktree 裡安裝依賴**', '- 在 worktree 裡跑一次基準檢查'].map((s) => st0.indexOf(s));
 check('階段 0 順序：讀設定 → --show → 建任務 → 在 worktree 裝依賴 → 在 worktree 跑基準', order0.every((i, n) => i >= 0 && (n === 0 || i > order0[n - 1])), JSON.stringify(order0));
 textCheck('階段 0：主目錄不乾淨不停下（D4），階段 2 重疊才列阻擋型疑問', st0 + st2,
-  ['**主目錄有未 commit 的變更時不停下**', 'worktree 從 HEAD 建立，不含那些變更', '前置回報列出這些檔案', '階段 0 記下的主目錄未 commit 檔案與影響範圍重疊', '問使用者要先 commit 再開始，還是確認從 HEAD 做']);
+  ['**主目錄有未 commit 的變更時不停下**', 'worktree 從起始SHA 建立（通常是主目錄的 HEAD；主目錄被另一個未結束任務佔用時是那個任務的 base），不含那些變更', '主目錄被另一個未結束任務佔用時，主目錄未 commit 的變更是那個任務的，不列給使用者、不進重疊問題', '前置回報列出這些檔案', '階段 0 記下的主目錄未 commit 檔案與影響範圍重疊', '問使用者要先 commit 再開始，還是確認從起始SHA 做；主目錄被另一個未結束任務佔用時不適用'],
+  ['worktree 從 HEAD 建立', '確認從 HEAD 做']);
+textCheck('go SKILL.md 全文不再有舊的起點字樣', skillText, ['worktree 接到 base 分支新的 HEAD'], ['worktree 從 HEAD 建立', '確認從 HEAD 做', '主目錄新的 HEAD']);
+textCheck('plan-format 與 log.js HELP 的 base／起始SHA 預設值改成新規則', planFmt + fs.readFileSync(LOG, 'utf8'),
+  ['`base` 與 `起始SHA` 沒給時也由它填：主目錄被另一個未結束任務佔用而要建 worktree 時，取那個任務的 base 與它的 HEAD', '主目錄被另一個未結束任務佔用而要建 worktree 時填那個任務的 base', '主目錄被佔用而要建 worktree 時填那個任務 base 的 HEAD'],
+  ['`base` 與 `起始SHA` 沒給時也由它填主目錄目前的分支與 HEAD', '（--new 沒給時填主目錄的 HEAD）']);
 textCheck('階段 0：別的 session 有未結束任務時照開並列一行', st0, ['照樣開新任務，不停下問', '「其他未結束任務：<檔名、狀態>」']);
 textCheck('階段 0：安裝依賴用不改 lock 檔的指令；缺本機設定檔停下問、不自己複製', st0,
   ['依 lock 檔判斷安裝指令，用不改 lock 檔的指令', '`npm ci`', '`cd <worktree 絕對路徑> && <安裝指令>`', '記下來源', '`--set 狀態=待使用者 --set "下一步=使用者決定要不要從主目錄複製本機設定檔"`', '不要自己複製']);
 textCheck('階段 0：基準產物被 guard-dirty 擋下時不記錯誤、不刪檔、列給使用者', st0,
   ['**基準產物**', 'guard-dirty 會擋下', '不記 `[錯誤]`、不刪檔', '列給使用者決定加進 `.gitignore` 或 `.git/info/exclude`'], ['處理乾淨再建任務']);
 textCheck('階段 1、6、7：讀與跑都在 worktree，審查的專案路徑填 worktree', st1 + st6 + st7,
-  ['讀的是 worktree 裡的程式碼（與 HEAD 相同）', '在 worktree 裡跑計畫列的所有測試與指令（`cd <worktree 絕對路徑> && <指令>`）', '專案路徑填 worktree 絕對路徑', '`git -C <專案路徑> diff <起始SHA>`']);
+  ['讀的是 worktree 裡的程式碼（與起始SHA 相同）', '在 worktree 裡跑計畫列的所有測試與指令（`cd <worktree 絕對路徑> && <指令>`）', '專案路徑填 worktree 絕對路徑', '`git -C <專案路徑> diff <起始SHA>`']);
 textCheck('階段 4、5：批准後下一步是做步驟 1；沒有 worktree 才開分支，有 worktree 先改實作中；wip commit 帶 -C，implementer 的專案路徑是 worktree', st4 + st5,
   ['--set 狀態=已批准 --set "下一步=做步驟 1"', '沒有 worktree 的任務：開分支 `<type>/<kebab-name>`', '`--set 分支=<名稱> --set 狀態=實作中 --set "下一步=步驟 1：<這一步做什麼>"`', '有 worktree 的任務：分支與 worktree 在階段 0 建任務時已經建好', '第一件事是 `--set 狀態=實作中 --set "下一步=步驟 1：<這一步做什麼>"`', '`git -C <worktree 絕對路徑> add <這一步的檔案>`', '`git -C <worktree 絕對路徑> commit -m "wip: 步驟 N <摘要>"`', '專案路徑（填 worktree 絕對路徑）'],
   ['`git commit -m "wip:']);
@@ -651,7 +656,7 @@ check('workflow-design 第 0 節以外提到 ACTIVE 或開分支的行都註明�
   designLegacy.every((l) => l.startsWith('| `')) && designText.includes('表中的「ACTIVE 任務」在實作現況是「這個 session 自己的任務」'), JSON.stringify(designLegacy));
 check('plugin.json 版號是 0.2.23', JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version === '0.2.23');
 textCheck('go 階段 2：「先 commit 再開始」先確認 worktree 乾淨且沒有自己的 commit，再 reset --hard、更新起始SHA、重跑基準；不用 merge', st2,
-  ['**確認從 HEAD 做**', '**先 commit 再開始**', '`git -C <worktree 絕對路徑> status --porcelain` 與 `git -C <worktree 絕對路徑> log --oneline <起始SHA>..HEAD` 都沒有輸出', '有輸出就不要 reset，列出差異問使用者', '`git -C <worktree 絕對路徑> reset --hard <base 分支>`', '不要用 `git merge`', '--set 起始SHA=<主目錄新的 HEAD 完整 sha>', '重跑基準檢查，重看影響範圍裡被那次 commit 改到的檔案']);
+  ['**確認從起始SHA 做**', '`[紀錄] 使用者確認從起始SHA 做，不含主目錄未 commit 的變更`', '**先 commit 再開始**', '`git -C <worktree 絕對路徑> status --porcelain` 與 `git -C <worktree 絕對路徑> log --oneline <起始SHA>..HEAD` 都沒有輸出', '有輸出就不要 reset，列出差異問使用者', '`git -C <worktree 絕對路徑> reset --hard <base 分支>`', '不要用 `git merge`', '--set 起始SHA=<git rev-parse <base 分支> 的完整 sha>', '重跑基準檢查，重看影響範圍裡被那次 commit 改到的檔案']);
 check('go 階段 2：確認乾淨寫在 reset --hard 之前', st2.indexOf('都沒有輸出') >= 0 && st2.indexOf('都沒有輸出') < st2.indexOf('reset --hard <base 分支>`。'));
 const commitRow = initText.split(/\r?\n/).find((l) => l.startsWith('| `commit` |')) || '';
 check('init 的 commit=off 說明寫變更留在任務的 worktree', commitRow.includes('變更留在任務的 worktree（未 commit），完成時列出 worktree 路徑與改了哪些檔案') && !commitRow.includes('工作目錄'), commitRow);
@@ -1172,6 +1177,52 @@ const woC = runLog(['--new', 'c'], wo, 'C');
 check('auto：A 的任務結束後主目錄沒被佔用，C --new 不建 worktree', woC.code === 0 && fieldOf(tfile('c', wo), 'worktree') === '' && !fs.existsSync(wt('c', wo)), woC.out + woC.err);
 check('worktree=maybe 被拒', runLog(['--config', 'worktree=maybe'], wo).code !== 0);
 fs.rmSync(wo, { recursive: true, force: true });
+
+console.log('\n[19] 主目錄被佔用時 --new 的起點取佔用任務的 base，不取主目錄目前的分支');
+const ob = mkRepo('doit-occbase-');
+git(['branch', '-m', 'main'], ob);
+fs.writeFileSync(path.join(ob, 'a.txt'), 'main\n');
+git(['add', 'a.txt'], ob);
+git(['commit', '-q', '-m', 'a'], ob);
+runLog(['--config', 'worktree=auto'], ob);
+const obMain = git(['rev-parse', 'main'], ob).stdout.trim();
+check('auto：A --new a 在主目錄做（base main）', runLog(['--new', 'a'], ob, 'A').code === 0 && fieldOf(tfile('a', ob), 'worktree') === '' && fieldOf(tfile('a', ob), 'base') === 'main');
+git(['switch', '-q', '-c', 'feat/a'], ob);
+fs.writeFileSync(path.join(ob, 'a.txt'), 'feat\n');
+git(['commit', '-q', '-am', 'feat a'], ob);
+const obFeat = git(['rev-parse', 'feat/a'], ob).stdout.trim();
+const obB = runLog(['--new', 'b'], ob, 'B');
+const obBText = fs.existsSync(path.join(wt('b', ob), 'a.txt')) ? fs.readFileSync(path.join(wt('b', ob), 'a.txt'), 'utf8').trim() : null;
+check('A 開 feat/a 並 commit 後，B --new b 的 base 是 main、起始SHA 是 main 的 sha、worktree 裡 a.txt 是 main 的內容',
+  obB.code === 0 && fieldOf(tfile('b', ob), 'base') === 'main' && fieldOf(tfile('b', ob), '起始SHA') === obMain && obBText === 'main', `${obB.out}${obB.err} base=${fs.existsSync(tfile('b', ob)) && fieldOf(tfile('b', ob), 'base')} a.txt=${obBText}`);
+const obC = runLog(['--new', 'c', '--set', 'base=feat/a', '--set', `起始SHA=${obFeat}`], ob, 'C');
+check('--set base=feat/a --set 起始SHA=<feat/a sha> 照給的值，worktree 裡 a.txt 是 feat/a 的內容',
+  obC.code === 0 && fieldOf(tfile('c', ob), 'base') === 'feat/a' && fieldOf(tfile('c', ob), '起始SHA') === obFeat && fs.readFileSync(path.join(wt('c', ob), 'a.txt'), 'utf8').trim() === 'feat', obC.out + obC.err);
+const obF = runLog(['--new', 'f', '--set', 'base=feat/a'], ob, 'F');
+check('佔用中只給 --set base=feat/a → 起始SHA 是 feat/a 的 sha、worktree 裡 a.txt 是 feat/a 的內容',
+  obF.code === 0 && fieldOf(tfile('f', ob), 'base') === 'feat/a' && fieldOf(tfile('f', ob), '起始SHA') === obFeat && fs.readFileSync(path.join(wt('f', ob), 'a.txt'), 'utf8').trim() === 'feat', obF.out + obF.err);
+runLog(['--set', 'base=gone'], ob, 'A');
+const obD = runLog(['--new', 'd'], ob, 'D');
+check('佔用任務的 base 分支不存在 → --new exit 1、一行 log.js: 訊息含 --set base 與 --set 起始SHA，不留任務檔、指標、worktree、分支',
+  obD.code === 1 && obD.err.startsWith('log.js: ') && obD.err.includes('--set base') && obD.err.includes('--set 起始SHA') && !fs.existsSync(tfile('d', ob)) && ptrText('D', ob) === null && !fs.existsSync(wt('d', ob)) && !hasBranch('doit/d', ob), obD.err);
+runLog(['--set', 'base=HEAD'], ob, 'A');
+const obE = runLog(['--new', 'e'], ob, 'E');
+check('佔用任務的 base 是 HEAD → 沿用主目錄目前的分支與 HEAD', obE.code === 0 && fieldOf(tfile('e', ob), 'base') === 'feat/a' && fieldOf(tfile('e', ob), '起始SHA') === obFeat, obE.out + obE.err);
+fs.rmSync(ob, { recursive: true, force: true });
+const ol = mkRepo('doit-occlegacy-');
+git(['branch', '-m', 'main'], ol);
+runLog(['--config', 'worktree=auto'], ol);
+const olMain = git(['rev-parse', 'main'], ol).stdout.trim();
+fs.mkdirSync(path.join(ol, STATE, 'tasks'), { recursive: true });
+fs.writeFileSync(path.join(ol, STATE, 'tasks', 'old.md'), ['---', '狀態: 實作中', '分支: feat/old', 'base: main', '下一步: 做', '---', '', '## 紀錄', ''].join('\n'));
+fs.writeFileSync(path.join(ol, STATE, 'ACTIVE'), 'old.md\n');
+git(['switch', '-q', '-c', 'feat/old'], ol);
+fs.writeFileSync(path.join(ol, 'README.md'), '# old\n');
+git(['commit', '-q', '-am', 'old'], ol);
+const olB = runLog(['--new', 'b'], ol, 'B');
+check('佔用任務是舊格式（.doit/ACTIVE）時同樣取它的 base：B 的 base main、起始SHA 是 main 的 sha',
+  olB.code === 0 && fieldOf(tfile('b', ol), 'base') === 'main' && fieldOf(tfile('b', ol), '起始SHA') === olMain && fs.existsSync(wt('b', ol)), olB.out + olB.err);
+fs.rmSync(ol, { recursive: true, force: true });
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(failures ? `\n${failures} 個失敗` : '\n全部通過');
