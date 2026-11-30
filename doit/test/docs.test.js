@@ -120,6 +120,12 @@ for (const ref of ['tiering', 'plan-format', 'implement', 'review', 'retro', 'ui
 }
 textCheck('tiering.md 中風險只數會影響執行行為的檔案，純文件與測試不計入，低風險附改碼＋補測試＋README 的例子', fs.readFileSync(path.join(PLUGIN, 'skills', 'go', 'references', 'tiering.md'), 'utf8'),
   ['改動兩個以上**會影響執行行為的檔案**', '會被程式或 agent 解析執行的 skill／agent／hook／prompt', '純文件（README、說明文字、註解）與只新增或修改測試的檔案不計入檔案數', '改 1 個沒有其他呼叫者的程式碼檔＋補測試＋更新 README → 低'], ['改動跨兩個以上檔案', '- 單檔、']);
+textCheck('plan-format：fix 任務重現 bug 的那一步驗證要有紅燈與綠燈兩段，探索時已重現附輸出也算', planFmt,
+  ['類型 fix 的任務，重現 bug 的那一步（不限第一步；含修審查指出的行為缺陷時）', '修改前重現測試失敗（紅燈）與修改後通過（綠燈）', '寫明在哪裡重現並附輸出也算紅燈']);
+textCheck('implementer「做法」：修 bug 先寫重現測試跑出失敗再改實作，回報驗證欄附紅燈與綠燈', (implText.split(/^## 做法$/m)[1] || '').split(/^## /m)[0],
+  ['修 bug 或修審查指出的行為缺陷時', '先寫（或調整）重現問題的測試、實際跑出失敗，再改實作跑出通過', '回報的「驗證」欄附紅燈與綠燈兩段關鍵輸出']);
+textCheck('implement.md「核對」：修 bug 步驟看紅燈輸出對得上 bug、斷言有效、自己重跑綠燈，不要求還原程式碼重跑紅燈', (implRef.split(/^## 核對/m)[1] || '').split(/^## /m)[0],
+  ['修 bug 的步驟另外看回報裡的紅燈', '失敗輸出對得上這個 bug', '新測試的斷言有效', '綠燈以第 2 件你自己重跑的為準', '不要求還原程式碼去重跑紅燈']);
 check('plan-format 步驟表有「依賴」欄，寫明同批條件與舊任務一律依序', planFmt.includes('| 步 | 做什麼 | 改哪些檔案 | 依賴 | 這一步的驗證 | 對應標準 |') && /^- \*\*依賴\*\*：/m.test(planFmt) && planFmt.includes('兩兩沒有交集') && planFmt.includes('沒有「依賴」欄（舊任務）時一律當成依序'));
 const implResume = (implRef.split(/^## 接續/m)[1] || '').split(/^## /m)[0];
 check('implement.md 有「平行派工」一節：同一則訊息派、依編號核對、合併驗證、只 add 該步檔案、單獨重派、接續；不再寫「不平行」', /^## 平行派工$/m.test(implRef) && ['**同一則訊息**', '依步驟編號逐一', '平行批次合併驗證', '只 `git -C <worktree> add` 這一步清單內的檔案', '**單獨**重派'].every((s) => implRef.includes(s)) && implResume.includes('中斷在平行批次中') && !implRef.includes('不平行'));
