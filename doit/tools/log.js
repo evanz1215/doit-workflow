@@ -19,7 +19,7 @@ const HELP = `log.js：doit 任務檔寫入工具
   node log.js --show                                   印出這個 session 的任務頂端欄位與檔案路徑；沒有任務或任務已結束時列出其他 session 未結束、可接手的任務
   node log.js --claim <任務檔名>                        把別的 session 未結束的任務接手到這個 session（不給名稱會列出可接手的任務；需要 CLAUDE_CODE_SESSION_ID）
   node log.js --timing [--all]                         從紀錄行時間戳算各階段耗時、每步耗時、審查輪數；--all 彙整 .doit/tasks 與 archive（使用者手動搬入，doit 不會自動寫入）下所有任務
-  node log.js --close 完成|中止 ["[標籤] 文字"]         結束任務（狀態改為完成／中止）
+  node log.js --close 完成|中止 ["[標籤] 文字"]         結束任務（狀態改為完成／中止；完成要過下方「完成門檻」）
   node log.js --dirty-ok "<使用者原話>"                 使用者確認 guard-dirty 列出的變更不用處理後，清空這個 session 的未解決清單與背景指令旗標並記一行紀錄；
                                                        原話必填，只有使用者在對話中明確同意後才可以跑
   node log.js --lessons                                印出專案與全域教訓檔內容
@@ -80,6 +80,16 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
             auto：主目錄已被未結束任務佔用時才替新任務建 worktree；always：每個任務都建 worktree
 
 紀錄行會自動加上時間戳，並插入「## 紀錄」小節尾端（在 ## 計畫 vN 之前）。
+
+完成門檻（狀態從非完成改成完成時檢查，含 --close 完成；--close 中止不檢查）：
+  - 計畫版本 ≥ 1（缺欄當 0）；紀錄（含這次帶的行）至少一行 [證據 標準N]
+  - 等級取「等級」欄與紀錄裡所有「[紀錄] 等級 → X」中最高的（缺欄當中）；同一次呼叫改等級又設完成會被拒
+  - 中風險要 reviewer、高風險要 verifier 與 reviewer 的結論行 [審查 <who> @<sha>] 結論：…；低風險不查審查
+  - 最後一輪結論行之後的 [審查 <who>] [blocker|major] 意見：寫「→ 已修正」或（只限 major）「→ 不採納：<理由>」算已處理；
+    其餘每條修完各記一行 [紀錄] 已修正 <who> <blocker|major>：<意見摘要> → <怎麼改>；blocker 不能不採納
+  - 結論不是「可合併」「通過」時，該輪至少要有一條已處理的 blocker／major
+  被拒時 exit 1、逐項列出缺什麼，任務檔不變（這次帶的紀錄行也沒寫入）。沒有跳過旗標。
+  --new 不能帶 --set 狀態=完成 或 狀態=中止；--new 明確帶 --set 等級=X 時記一行 [紀錄] 等級 → X。
 `;
 
 // [證據 標準N] 後面允許接說明，例如 [證據 標準1 基準側] 或 [證據 標準1（修改後）]
@@ -505,6 +515,67 @@ function printRef(name) {
   process.stdout.write(fs.readFileSync(table.get(name), 'utf8'));
 }
 
+// ---- 完成門檻：只做機械檢查（計畫版本、證據、審查結論與 blocker／major 的處理），不驗紀錄行真實性 ----
+const TIER_RANK = { '低': 0, '中': 1, '高': 2 };
+const FIX_BACK = '補記後重跑，或 --set 狀態=實作中 --set "下一步=…" 回階段 7 補做';
+const FIX_USER = 'agent 補不了，--set 狀態=待使用者 --set "下一步=…" 交使用者決定';
+
+// fields 是寫入後的頂端欄位；body 是舊內容加這次的新紀錄行
+function gateProblems(fields, body, tierChanged) {
+  const lines = body.map((l) => l.match(STAMP_RE)).filter(Boolean).map((m) => m[4]);
+  const out = [];
+  if (tierChanged) out.push(`同一次呼叫改了等級又設完成，不允許；先另一次呼叫改等級（門檻仍依紀錄裡最高的等級）`);
+  if (!(Number(fields['計畫版本'] || 0) >= 1)) out.push(`計畫版本是 ${fields['計畫版本'] || '（缺欄）'}，要 ≥ 1：--set 計畫版本=N ${FIX_BACK}`);
+  if (!lines.some((l) => l.startsWith('[證據 標準'))) out.push(`缺證據：至少要一行 [證據 標準N] …；${FIX_BACK}`);
+  // 缺欄當成中；紀錄裡出現過更高的等級就照最高的，事後降級不會放寬門檻
+  let tier = TIER_RANK[fields['等級']] ?? 1;
+  for (const l of lines) {
+    const m = l.match(/^\[紀錄\] 等級 → (\S+)/);
+    if (m && TIER_RANK[m[1]] !== undefined) tier = Math.max(tier, TIER_RANK[m[1]]);
+  }
+  const who = tier === 2 ? ['verifier', 'reviewer'] : tier === 1 ? ['reviewer'] : [];
+  for (const w of who) out.push(...reviewProblems(lines, w));
+  return out;
+}
+
+function reviewProblems(lines, who) {
+  const concRe = new RegExp(`^\\[審查 ${who} @[^\\]]+\\].*?結論：(.*)$`);
+  let last = -1, verdict = '';
+  lines.forEach((l, i) => { const m = l.match(concRe); if (m) { last = i; verdict = m[1].split(/[\s（）()，,。.]/)[0]; } });
+  if (last === -1) return [`缺 ${who} 的審查結論行 [審查 ${who} @<sha>] 結論：…；${FIX_BACK}`];
+  const out = [];
+  const pending = { blocker: 0, major: 0 }, fixes = { blocker: 0, major: 0 };
+  let handled = 0, opinions = 0;
+  const opRe = new RegExp(`^\\[審查 ${who}\\] \\[(blocker|major)\\] (.*)$`);
+  const fixRe = new RegExp(`^\\[紀錄\\] 已修正 ${who} (blocker|major)：`);
+  for (const l of lines.slice(last + 1)) {
+    const f = l.match(fixRe);
+    if (f) { fixes[f[1]]++; continue; }
+    const m = l.match(opRe);
+    if (!m) continue;
+    opinions++;
+    const [, lv, text] = m;
+    const rej = text.indexOf('→ 不採納');
+    if (text.includes('→ 已修正')) handled++;
+    else if (rej !== -1 && lv === 'blocker') out.push(`${who} 的 blocker 標了不採納（blocker 不能不採納）：${text}；${FIX_USER}`);
+    else if (rej !== -1 && text.startsWith('：', rej + 5) && text.slice(rej + 6).trim()) handled++;
+    else if (rej !== -1 && text.startsWith('：', rej + 5)) out.push(`${who} 的 major 標了不採納但沒寫理由：${text}；紀錄只能追加，回階段 7 修掉後重審，或 --set 狀態=待使用者 --set "下一步=…" 交使用者決定`);
+    else pending[lv]++;
+  }
+  for (const lv of ['blocker', 'major']) {
+    if (fixes[lv] < pending[lv]) {
+      out.push(`${who} 有 ${pending[lv]} 條待處理的 ${lv}，只有 ${fixes[lv]} 行修正紀錄；每條修完補一行 [紀錄] 已修正 ${who} ${lv}：<意見摘要> → <怎麼改>，或 --set 狀態=實作中 --set "下一步=…" 回階段 7 補做`);
+    }
+    handled += Math.min(fixes[lv], pending[lv]);
+  }
+  if (!['可合併', '通過'].includes(verdict) && !handled) {
+    out.push(opinions
+      ? `${who} 最後一輪結論是「${verdict}」，但沒有一條已處理的 blocker／major；${FIX_BACK}`
+      : `${who} 最後一輪結論是「${verdict}」，卻沒有任何 blocker／major 意見行；${FIX_USER}`);
+  }
+  return out;
+}
+
 function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) { process.stdout.write(HELP); return; }
@@ -536,6 +607,8 @@ function main() {
 
     const fields = Object.fromEntries(DEFAULT_FIELDS);
     applySets(fields, args.sets);
+    // 直接建成已結束的任務會繞過完成門檻
+    if (lib.CLOSED_STATUSES.includes(fields['狀態'])) die(`--new 不能帶 --set 狀態=${fields['狀態']}：任務要走完流程，完成時過完成門檻`);
     for (const l of args.lines) if (!TAG_RE.test(l)) die(`紀錄行格式不符：${l}`);
 
     // 主目錄一次只能 checkout 一個分支：已有未結束、沒有 worktree 的任務就算被佔用
@@ -595,6 +668,8 @@ function main() {
       '',
       LOG_HEADING,
       stamp('[紀錄] 任務建立'),
+      // 明確給的等級要留紀錄：完成門檻依紀錄裡最高的等級，防止事後降級
+      ...(args.sets.some(([k]) => k === '等級') ? [stamp(`[紀錄] 等級 → ${fields['等級']}`)] : []),
       ...args.lines.map(stamp),
     ];
     const ptrPath = path.join(sessionsDir, SESSION);
@@ -702,6 +777,14 @@ function main() {
   for (const [k, v] of args.sets) {
     // 批准不自動留紀錄：階段 4 已要求 agent 手寫 [批准 vN] 「原話」，避免重複兩行
     if (['狀態', '計畫版本', '等級'].includes(k)) newLines.push(stamp(`[紀錄] ${k} → ${v}`));
+  }
+  if (fields['狀態'] === lib.STATUS.DONE && task.fields['狀態'] !== lib.STATUS.DONE) {
+    const tierChanged = args.sets.some(([k, v]) => k === '等級' && v !== task.fields['等級']);
+    const problems = gateProblems(fields, task.lines.slice(task.headerEnd + 1).concat(newLines), tierChanged);
+    if (problems.length) {
+      die(`完成門檻沒過，狀態沒有改成完成：\n${problems.map((p, i) => `  ${i + 1}. ${p}`).join('\n')}\n` +
+        '這次帶的紀錄行沒有寫入，補齊後要重新帶。沒有跳過旗標；真要跳過由使用者手改任務檔。');
+    }
   }
 
   const bodyLines = appendLogLines(task.lines.slice(task.headerEnd + 1), newLines);
