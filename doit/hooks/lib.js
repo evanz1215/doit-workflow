@@ -204,6 +204,35 @@ function stripShellLiterals(cmd) {
   return s;
 }
 
+// ---- guard-dirty 的快照：.doit/snapshots/<session key>/ 下放 <tool_use_id>.json、pending.json、background ----
+const SNAP_DIR = 'snapshots';
+const PENDING_FILE = 'pending.json';
+const BIG_FILE = 5 * 1024 * 1024;
+
+function snapDir(root, key) {
+  return path.join(wfDir(root), SNAP_DIR, sessionKey(key));
+}
+
+// 檔案簽章：內容 sha1；不存在記 missing；5MB 以上只記大小與修改時間
+function fileSig(abs) {
+  let st;
+  try { st = fs.statSync(abs); } catch { return 'missing'; }
+  if (!st.isFile()) return 'other';
+  if (st.size >= BIG_FILE) return `big:${st.size}:${st.mtimeMs}`;
+  try { return 'sha1:' + require('crypto').createHash('sha1').update(fs.readFileSync(abs)).digest('hex'); } catch { return 'unreadable'; }
+}
+
+// 不存在回 undefined；是目錄、讀不到或不是 JSON 回 null
+function readJson(p) {
+  if (!fs.existsSync(p)) return undefined;
+  try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; }
+}
+
+function writeJson(p, value) {
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, JSON.stringify(value));
+}
+
 // ---- hook 輸出 ----
 function denyPreToolUse(reason) {
   process.stdout.write(JSON.stringify({
@@ -244,4 +273,5 @@ module.exports = {
   realPath, mainRoot, sessionKey, readTask, readPointer, readLegacy, findTask, listOpenTasks,
   isClosed, worktreeOf, everImplemented, relReal, isUnderWfDir, isOutsideProject, QUOTED, stripShellLiterals,
   denyPreToolUse, allow, blockStop, sessionContext, nowStamp,
+  SNAP_DIR, PENDING_FILE, snapDir, fileSig, readJson, writeJson,
 };

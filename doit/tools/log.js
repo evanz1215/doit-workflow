@@ -20,6 +20,8 @@ const HELP = `log.js：doit 任務檔寫入工具
   node log.js --claim <任務檔名>                        把別的 session 未結束的任務接手到這個 session（不給名稱會列出可接手的任務；需要 CLAUDE_CODE_SESSION_ID）
   node log.js --timing [--all]                         從紀錄行時間戳算各階段耗時、每步耗時、審查輪數；--all 彙整 .doit/tasks 與 archive（使用者手動搬入，doit 不會自動寫入）下所有任務
   node log.js --close 完成|中止 ["[標籤] 文字"]         結束任務（狀態改為完成／中止）
+  node log.js --dirty-ok "<使用者原話>"                 使用者確認 guard-dirty 列出的變更不用處理後，清空這個 session 的未解決清單並記一行紀錄；
+                                                       原話必填，只有使用者在對話中明確同意後才可以跑
   node log.js --lessons                                印出專案與全域教訓檔內容
   node log.js --lesson project|global < 內容            把一條教訓（stdin，markdown）追加到專案或全域教訓檔
   node log.js --lesson-bump project|global <編號> [--hit]  既有教訓再犯：犯錯次數 +1（--hit 則遇到次數 +1），「最近」改成今天
@@ -171,6 +173,10 @@ function parseArgs(argv) {
       // 名稱必填，但留到 main 才報錯：要先列出可接手的任務
       const next = argv[i + 1];
       out.claim = next && !next.startsWith('--') ? argv[++i] : '';
+    } else if (a === '--dirty-ok') {
+      // 原話必填，但留到 main 才報錯：訊息要一起說明規則
+      const next = argv[i + 1];
+      out.dirtyOk = next && !next.startsWith('--') ? argv[++i] : '';
     } else if (a === '--hit') {
       out.hit = true;
     } else if (a === '--help' || a === '-h') {
@@ -649,6 +655,20 @@ function main() {
     return;
   }
   if (!task) die('沒有進行中的任務（這個 session 沒有任務指標，也沒有共用的任務；--show 可列出能接手的任務）');
+
+  if (args.dirtyOk !== undefined) {
+    const quote = args.dirtyOk.replace(/\s*[\r\n]+\s*/g, ' ').trim();
+    if (!quote) die('--dirty-ok 需要使用者的原話，例如 --dirty-ok "沒關係，那是我改的"；只有使用者在對話中明確同意後才可以跑');
+    const pendPath = path.join(lib.snapDir(root, SESSION), lib.PENDING_FILE);
+    const pending = lib.readJson(pendPath);
+    if (pending === undefined) die('這個 session 沒有 guard-dirty 未解決的變更，不需要 --dirty-ok');
+    const files = Array.isArray(pending) ? pending.map((p) => p && p.file).filter((f) => typeof f === 'string') : [];
+    const line = stamp(`[紀錄] 使用者確認 guard-dirty 列出的變更不需處理（原話「${quote}」）：${files.join('，') || '（清單無法讀取）'}`);
+    fs.writeFileSync(task.taskPath, serialize(task.fields, appendLogLines(task.lines.slice(task.headerEnd + 1), [line])));
+    try { fs.rmSync(pendPath, { recursive: true, force: true }); } catch (e) { die(`已記下紀錄，但清不掉 ${lib.normalize(path.relative(root, pendPath))}：${e.message}`); }
+    process.stdout.write(`已清空 guard-dirty 未解決清單：${files.join('，') || '（清單無法讀取）'}\n`);
+    return;
+  }
 
   if (args.close) args.sets.push(['狀態', args.close]);
   if (!args.sets.length && !args.lines.length) die('沒有要做的事：給 --set 或至少一行紀錄（--help 看用法）');
