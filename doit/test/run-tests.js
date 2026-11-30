@@ -1224,6 +1224,22 @@ check('佔用任務是舊格式（.doit/ACTIVE）時同樣取它的 base：B 的
   olB.code === 0 && fieldOf(tfile('b', ol), 'base') === 'main' && fieldOf(tfile('b', ol), '起始SHA') === olMain && fs.existsSync(wt('b', ol)), olB.out + olB.err);
 fs.rmSync(ol, { recursive: true, force: true });
 
+console.log('\n[20] session-start：沒有 worktree 的任務分舊格式與新格式標示');
+const ss = mkRepo('doit-ssmain-');
+fs.rmSync(path.join(ss, STATE, 'config.json'));
+runLog(['--new', 'a'], ss, 'A');
+fs.writeFileSync(path.join(ss, STATE, 'tasks', 'old.md'), ['---', '狀態: 實作中', '分支: feat/old', 'base: main', '下一步: 做', '---', '', '## 紀錄', ''].join('\n'));
+fs.writeFileSync(path.join(ss, STATE, 'ACTIVE'), 'old.md\n');
+const ssCtx = () => (run(path.join(HOOKS, 'session-start.js'), startEvent({ cwd: ss, session_id: 'C' }), ss).json || { hookSpecificOutput: {} }).hookSpecificOutput.additionalContext || '';
+const ss1 = ssCtx();
+check('off 模式的新任務標「無（在主目錄）」、舊格式任務標「無（舊格式，在主目錄）」',
+  ss1.includes(`- ${tname('a')}：狀態「探索中」，worktree「無（在主目錄）」\n`) && ss1.includes('- old.md：狀態「實作中」，worktree「無（舊格式，在主目錄）」\n'), ss1);
+fs.writeFileSync(path.join(ss, STATE, 'ACTIVE'), `${tname('a')}\n`);
+const ss2 = ssCtx();
+check('session 指標與 ACTIVE 指向同一個任務：只列一次，標舊格式',
+  ss2.split(`- ${tname('a')}：`).length === 2 && ss2.includes(`- ${tname('a')}：狀態「探索中」，worktree「無（舊格式，在主目錄）」\n`), ss2);
+fs.rmSync(ss, { recursive: true, force: true });
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(failures ? `\n${failures} 個失敗` : '\n全部通過');
 process.exit(failures ? 1 : 0);
