@@ -134,9 +134,11 @@ function post() {
   };
 
   let fallback = '';
+  // 決定 block 訊息給哪種解除方式：pending／bg 可用 --dirty-ok 清，over 要 gitignore，其餘只擋這一次
+  let kind = '';
   let pending = lib.readJson(pendPath);
   if (pending === undefined) pending = [];
-  else if (!Array.isArray(pending) || !pending.every(validEntry)) { pending = []; fallback = '未解決清單 pending.json 壞掉'; }
+  else if (!Array.isArray(pending) || !pending.every(validEntry)) { pending = []; fallback = '未解決清單 pending.json 壞掉'; kind = 'pending'; }
   // 已回到改動前的狀態：移出清單，這一輪也不再把它算成新的變更
   const restored = new Set(pending.filter((p) => curSig(p.file) === p.before).map((p) => p.file));
   let changed = restored.size > 0;
@@ -144,9 +146,9 @@ function post() {
 
   if (!fallback) {
     if (!idOk) fallback = 'tool_use_id 不合法';
-    else if (fs.existsSync(bgPath)) fallback = '這個 session 跑過背景指令，背景程序可能在指令結束後才寫檔';
+    else if (fs.existsSync(bgPath)) { fallback = '這個 session 跑過背景指令，背景程序可能在指令結束後才寫檔'; kind = 'bg'; }
     else if (snap === undefined) { if (!justCreated()) fallback = '找不到這個指令執行前的快照'; }
-    else if (snap && Number.isInteger(snap.over)) fallback = `指令執行前任務目錄有 ${snap.over} 個有變更的檔，超過 ${MAX_FILES} 個不拍快照；多半是依賴或建置產物沒被 gitignore，加進 .gitignore 或 .git/info/exclude 就能恢復逐指令比對`;
+    else if (snap && Number.isInteger(snap.over)) { kind = 'over'; fallback = `指令執行前任務目錄有 ${snap.over} 個有變更的檔，超過 ${MAX_FILES} 個不拍快照；多半是依賴或建置產物沒被 gitignore，加進 .gitignore 或 .git/info/exclude 就能恢復逐指令比對`; }
     else if (!validSnap(snap)) fallback = '快照檔壞掉';
     else {
       const before = snap.files;
@@ -162,14 +164,15 @@ function post() {
       }
     }
   }
+  // shortcut: 讀出、改完再整份寫回沒有鎖，同一個 session 平行跑兩個指令時後寫的會蓋掉先寫的，平行 Bash 常見到漏報時改成加鎖或逐檔 append
   if (changed) quiet(() => (pending.length ? lib.writeJson(pendPath, pending) : fs.rmSync(pendPath, { force: true })));
 
   const dirty = fallback ? list : [];
   if (!pending.length && !dirty.length) lib.allow();
-  lib.blockStop(message(t, pending, fallback, dirty));
+  lib.blockStop(message(t, pending, fallback, dirty, kind));
 }
 
-function message(t, pending, fallback, dirty) {
+function message(t, pending, fallback, dirty, kind) {
   const ORIG = { clean: '原本乾淨', dirty: '原本就有未 commit 的變更', new: '新出現的未追蹤檔' };
   const cap = (arr) => arr.slice(0, MAX_LISTED).join('\n') + (arr.length > MAX_LISTED ? `\n…（另有 ${arr.length - MAX_LISTED} 個）` : '');
   const logJs = lib.normalize(path.join(process.env.CLAUDE_PLUGIN_ROOT || path.resolve(__dirname, '..'), 'tools', 'log.js'));
@@ -184,9 +187,16 @@ function message(t, pending, fallback, dirty) {
     '- 主目錄的檔（可能有使用者或別的 session 的修改）、原本就有未 commit 的變更的檔、未追蹤的檔：一律不還原、不刪，列出來問使用者。\n' +
     '- 分不出是誰改的、或使用者可能同時在改：不記錯誤、不還原，列出來問使用者。\n' +
     '- 是安裝依賴或基準測試留下的產物（例如 node_modules、build 輸出）：不記錯誤、不還原，列給使用者決定加進 .gitignore 或 .git/info/exclude。\n' +
-    `- 清單裡的檔回到改動前的狀態之前，之後每個指令都會被擋。使用者確認這些變更不用處理時，才跑 node "${logJs}" --dirty-ok "<使用者原話>" 清空清單；` +
-    '只有使用者在對話中明確同意後才可以跑，不能自己決定。';
+    (pending.length || kind === 'pending'
+      ? `- 清單裡的檔回到改動前的狀態之前，之後每個指令都會被擋。使用者確認這些變更不用處理時，才跑 node "${logJs}" --dirty-ok "<使用者原話>" 清空清單；` + agreed
+      : kind === 'bg'
+        ? `- 跑過背景指令後每個指令都改看整個目錄，目錄有變更就會被擋。使用者確認這些變更不用處理時，才跑 node "${logJs}" --dirty-ok "<使用者原話>" 清除背景指令旗標、恢復逐指令比對；` + agreed
+        : kind === 'over'
+          ? `- 這些變更不進未解決清單，只擋這一次：確認不是這個指令造成的就繼續；有變更的檔降到 ${MAX_FILES} 個以下（照上面的 gitignore 提示）之前，每個指令都會改看整個目錄。`
+          : '- 這些變更不進未解決清單，只擋這一次：確認不是這個指令造成的就繼續，下一個指令會重新拍快照，指令前就有的變更不再擋。');
 }
+
+const agreed = '只有使用者在對話中明確同意後才可以跑，不能自己決定。';
 
 if (input.hook_event_name === 'PreToolUse') {
   try { pre(); } catch { /* 拍快照失敗：放行，Post 走退回路徑 */ }

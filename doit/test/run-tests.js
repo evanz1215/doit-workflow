@@ -637,7 +637,7 @@ const limits = (rootReadme.split('剩餘限制：')[1] || '').split('```')[0];
 const oldHookText = ['已批准但未開分支', '分支尚未建立', '工作目錄要乾淨', '有未完成任務時提示'];
 textCheck('根 README「回退到舊版」：舊 hooks 只讀 .doit/ACTIVE 全部放行、資料不遺失、退版前後與升級各怎麼做', subSec(rootReadme, '回退到舊版'),
   ['只讀 `.doit/ACTIVE`', '會被當成不存在，hooks 全部放行', '不會遺失', '先把未結束任務做完或中止', '`git worktree remove <路徑>` 後在主目錄 checkout 該分支，把任務檔名寫進 `.doit/ACTIVE`', '照舊規則做完（對所有 session 生效、在主目錄的分支上做）']);
-const dirtyLimitText = ['指令執行期間', 'PostToolUseFailure', 'log.js --dirty-ok "<使用者原話>"', '背景指令', '有 worktree 的任務不檢查主目錄', '逾時或當掉'];
+const dirtyLimitText = ['指令執行期間', 'PostToolUseFailure', 'log.js --dirty-ok "<使用者原話>"', '背景指令', '有 worktree 的任務不檢查主目錄', '逾時或當掉', '指令被中斷時沒有觸發 Post', '後寫的會蓋掉先寫的'];
 textCheck('根 README 剩餘限制：/clear 後接手前不受限、guard-dirty 只擋指令執行期間的變更並列出擋不到的情況、guard-commit 只查 commit 目標目錄，bash -lc 那條保留', limits,
   ['`/clear` 或重開 session 後 session id 會換新', '在 `/doit:resume` 接手之前，新 session 不受 hooks 限制，只有 session-start 的提示', ...dirtyLimitText, '`.gitignore` 或 `.git/info/exclude`', '只檢查 `git commit` 的目標目錄（`-C` 與 hook 輸入的 `cwd`），不檢查 `push`／`merge` 指向哪裡', '`--git-dir`、`--work-tree`', '`/c/Users/…`', '`bash -lc` 合寫旗標'],
   [...oldHookText, '只檢查擁有任務的 session 的任務 worktree']);
@@ -1298,7 +1298,7 @@ const g11o = runLog(['--dirty-ok', '沒關係，那是我改的'], gr, 'A');
 check('標準 11：--dirty-ok "沒關係，那是我改的" → exit 0、清單清空、任務檔多一行紀錄', g11o.code === 0 && !fs.existsSync(grPend()) &&
   /\] \[紀錄\] 使用者確認 guard-dirty 列出的變更不需處理（原話「沒關係，那是我改的」）：README\.md\n/.test(fs.readFileSync(tfile('a', gr), 'utf8')), g11o.out + g11o.err);
 check('標準 11：--dirty-ok 之後下一個指令 → 放行', allowed(grRun('A')));
-check('沒有未解決清單時 --dirty-ok → exit 1', runLog(['--dirty-ok', 'x'], gr, 'A').code === 1);
+check('沒有未解決清單也沒有背景旗標時 --dirty-ok → exit 1', runLog(['--dirty-ok', 'x'], gr, 'A').code === 1);
 // README 現在是 # agent 2：原本就有未 commit 的變更
 const g10a = grRun('A', () => grFile('README.md', '# agent 3\n'));
 check('標準 10：原本就有變更的檔指令期間又被改 → block，寫「原本就有未 commit 的變更」、不還原、問使用者', blocked(g10a) && grReason(g10a).includes('README.md（原本就有未 commit 的變更）') && /原本就有未 commit 的變更的檔[^。]*不還原、不刪，列出來問使用者/.test(grReason(g10a)), grReason(g10a));
@@ -1320,20 +1320,25 @@ check('標準 12：hooks.json 的 PreToolUse、PostToolUse、PostToolUseFailure 
 
 // 退回路徑：每一種都在 README 有變更（Pre 之前就有）時 block、乾淨時放行
 ageFile(ptr('A', gr), 60);
-const fbCase = (name, text, fn) => {
+const fbCase = (name, text, fn, okLine = false) => {
   grFile('README.md', '# user\n');
   const d = fn();
   grFile('README.md', '# test\n');
   const c = fn();
-  check(`標準 13：${name} → 看整個目錄，有變更 block（訊息寫「${text}」）、乾淨放行`, blocked(d) && grReason(d).includes(text) && grReason(d).includes('M README.md') && allowed(c), grReason(d) + c.out);
+  check(`標準 13：${name} → 看整個目錄，有變更 block（訊息寫「${text}」、${okLine ? '附' : '不附'} --dirty-ok）、乾淨放行`, blocked(d) && grReason(d).includes(text) && grReason(d).includes('M README.md') && grReason(d).includes('--dirty-ok') === okLine && allowed(c), grReason(d) + c.out);
 };
 fbCase('只送 Post（沒有快照，指標檔早於這個指令）', '找不到這個指令執行前的快照', () => gdPost('A', gr));
+grFile('README.md', '# user\n');
+const gNoSnap = gdPost('A', gr);
+const gNoSnapNext = grRun('A');
+check('找不到快照擋下：訊息寫只擋這一次、下一個指令重新拍快照，不含 --dirty-ok；下一個指令（有 Pre、期間不改檔）放行', blocked(gNoSnap) && grReason(gNoSnap).includes('只擋這一次') && grReason(gNoSnap).includes('下一個指令會重新拍快照') && !grReason(gNoSnap).includes('--dirty-ok') && allowed(gNoSnapNext), grReason(gNoSnap) + gNoSnapNext.out);
+grFile('README.md', '# test\n');
 fbCase('快照檔內容不是 JSON', '快照檔壞掉', () => grRun('A', () => fs.writeFileSync(grSnap('A', 'toolu_badjson.json'), 'not json'), { id: 'toolu_badjson' }));
 fbCase('快照路徑是目錄', '快照檔壞掉', () => grRun('A', () => { fs.rmSync(grSnap('A', 'toolu_dir.json'), { recursive: true, force: true }); fs.mkdirSync(grSnap('A', 'toolu_dir.json'), { recursive: true }); }, { id: 'toolu_dir' }));
 fs.rmSync(grSnap('A', 'toolu_dir.json'), { recursive: true, force: true });
 fbCase('tool_use_id 不合法', 'tool_use_id 不合法', () => grRun('A', null, { id: 'bad id/..' }));
 fs.mkdirSync(grSnap('A'), { recursive: true });
-fbCase('pending.json 壞掉', 'pending.json 壞掉', () => { fs.writeFileSync(grPend(), '{oops'); return grRun('A'); });
+fbCase('pending.json 壞掉', 'pending.json 壞掉', () => { fs.writeFileSync(grPend(), '{oops'); return grRun('A'); }, true);
 const gOkBad = runLog(['--dirty-ok', '測試'], gr, 'A');
 check('pending.json 壞掉時 --dirty-ok 仍清掉它', gOkBad.code === 0 && !fs.existsSync(grPend()), gOkBad.err);
 
@@ -1374,6 +1379,16 @@ grFile('README.md', '# test\n');
 const gBgC = grRun('A');
 check('標準 13：Pre 帶 run_in_background: true 之後的下一個指令 → 看整個目錄，有變更 block、乾淨放行',
   blocked(gBg) && grReason(gBg).includes('背景指令') && grReason(gBg).includes('M README.md') && allowed(gBgC), grReason(gBg));
+grFile('README.md', '# user\n');
+const gBgD = grRun('A');
+check('背景指令後退回擋下：訊息寫使用者確認後用 --dirty-ok 清除背景指令旗標、恢復逐指令比對，只有使用者明確同意後才可以跑', blocked(gBgD) && /--dirty-ok "<使用者原話>" 清除背景指令旗標、恢復逐指令比對；只有使用者在對話中明確同意後才可以跑/.test(grReason(gBgD)), grReason(gBgD));
+const gBgOk = runLog(['--dirty-ok', '測試'], gr, 'A');
+check('背景旗標：--dirty-ok "測試" → exit 0、旗標被清掉、紀錄行含原話與清除背景指令旗標', gBgOk.code === 0 && !fs.existsSync(grSnap('A', 'background')) &&
+  /\] \[紀錄\] 使用者確認 guard-dirty 列出的變更不需處理（原話「測試」）：並恢復逐指令比對（清除背景指令旗標）\n/.test(fs.readFileSync(tfile('a', gr), 'utf8')), gBgOk.out + gBgOk.err);
+check('背景旗標清掉後：指令前就有的變更不再擋（回到逐指令比對）', allowed(grRun('A')));
+check('背景旗標清掉後沒有清單也沒有旗標 → --dirty-ok exit 1', runLog(['--dirty-ok', '測試'], gr, 'A').code === 1);
+grFile('README.md', '# test\n');
+grRun('A', null, { bg: true });
 // 有背景旗標時指令期間的變更不進清單，清單直接寫一筆
 fs.writeFileSync(grPend(), JSON.stringify([{ file: 'README.md', before: 'clean', after: 'sha1:x', orig: 'clean' }]));
 const hadState = fs.existsSync(grPend()) && fs.existsSync(grSnap('A', 'background'));
