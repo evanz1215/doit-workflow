@@ -59,6 +59,13 @@ function allowed(r) {
   return r.code === 0 && !denied(r) && !(r.json && r.json.decision === 'block');
 }
 
+// 既有案例都在測「每個任務一個 worktree」：設定 worktree=always（預設 off 另在 [18] 測）
+function wtAlways(d) {
+  fs.mkdirSync(path.join(d, STATE), { recursive: true });
+  fs.writeFileSync(path.join(d, STATE, 'config.json'), '{"worktree":"always"}');
+  fs.appendFileSync(path.join(d, '.git', 'info', 'exclude'), `\n${STATE}/\n`);
+}
+
 // ---- 建一個暫時的 git repo ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'doit-test-'));
 git(['init', '-q'], tmp);
@@ -121,6 +128,7 @@ check('設定檔被 git 排除', git(['status', '--porcelain'], tmp).stdout.trim
 fs.writeFileSync(cfgPath, '{"commit":"maybe"}');
 check('設定檔內容不合法時報錯', runLog(['--config'], tmp).code !== 0);
 fs.rmSync(cfgPath);
+wtAlways(tmp);
 const n = runLog(['--new', 'Add Paging', '--set', '類型=feat', '--set', 'base=main', '--set', '下一步=探索'], tmp);
 check('建立成功', n.code === 0, n.err);
 check('指標 .doit/sessions/nosession 存在，不再寫 ACTIVE', fs.existsSync(POINTER) && !fs.existsSync(path.join(tmp, STATE, 'ACTIVE')));
@@ -546,14 +554,18 @@ check('硬規則 2 寫明 git commit 必須做在任務的 worktree', rule2Line.
 textCheck('任務檔與指標：.doit/sessions/<session id>、.doit/ 只在主目錄、worktree 與分支由 --new 建', namedSec(skillText, '任務檔與寫入工具'),
   ['主目錄的 `.doit/tasks/<日期>-<slug>.md`', '`.doit/sessions/<session id>`', '`.doit/` 只在主目錄，worktree 裡沒有', '都讀寫主目錄那一份', '`.doit/worktrees/<日期>-<slug>`', '分支（`<類型>/<slug>`）']);
 textCheck('plan-format 任務檔結構：有 worktree 欄、分支由 --new 填、指標是 sessions、舊格式相容一句', planFmt,
-  ['\n分支: <類型>/<slug>\nworktree: .doit/worktrees/<日期>-<slug>\n', '`.doit/sessions/<session id>`', '由 `log.js --new` 建立時填', '相對主目錄的路徑', '`.doit/ACTIVE` 指向、沒有 `worktree` 欄的舊任務照舊規則做完：對所有 session 生效、在主目錄的分支上做、要先開分支', '`分支: 尚未建立` 只會出現在這種舊格式任務'],
+  ['\n分支: <類型>/<slug>\nworktree: .doit/worktrees/<日期>-<slug>\n', '`.doit/sessions/<session id>`', '由 `log.js --new` 建立時填', '相對主目錄的路徑', '設定 `worktree=off`（預設），或 `auto` 而主目錄沒被佔用時，`--new` 不建 worktree，`worktree` 欄空白、`分支: 尚未建立`', '`.doit/ACTIVE` 指向、沒有 `worktree` 欄的舊格式任務也照這個規則做完，差別是它對所有 session 生效'],
   ['分支: 尚未建立 |']);
 textCheck('Bash 指令寫法：不依賴 cd、worktree 路徑絕對路徑、git 一律 -C、cd && 是唯一例外', namedSec(skillText, 'Bash 指令寫法'),
   ['依環境而異（互動式會、headless 不會）', 'worktree 路徑一律寫絕對路徑', '**git 指令一律 `git -C <worktree 絕對路徑> …`**，含 `git add`、`git status`、`git diff`、`git commit`', '`cd <worktree 絕對路徑> && <指令>` 一條', '「一次呼叫只跑一條指令」的唯一例外', 'Read／Edit／Write 用 worktree 裡的絕對路徑'],
   ['`cd` 不會留']);
-textCheck('階段 0：建任務即建 worktree，base 與起始SHA 由 --new 填，失敗換 slug，專案路徑指 worktree', st0,
-  ['`log.js --new <slug> --set 類型=<type> --set "下一步=探索"`', '它會建 worktree 與分支，並印出 worktree 絕對路徑與分支名', '`base` 與 `起始SHA` 沒給時由它填主目錄目前的分支與 HEAD', '換一個 slug 重跑', '**之後所有「專案路徑」指的是 worktree 絕對路徑**', '任務檔仍在主目錄的 `.doit/tasks/`'],
-  ['--set base=', '必須為空']);
+textCheck('階段 0：依設定 worktree 建 worktree，base 與起始SHA 由 --new 填，失敗換 slug，專案路徑指 worktree', st0,
+  ['`log.js --new <slug> --set 類型=<type> --set "下一步=探索"`', '依設定 `worktree` 建 worktree 與分支，並印出 worktree 絕對路徑與分支名', '印「worktree: 無」時沒有建，分支到階段 5 才開', '`base` 與 `起始SHA` 沒給時由它填主目錄目前的分支與 HEAD', '換一個 slug 重跑', '**之後所有「專案路徑」指的是 worktree 絕對路徑**', '任務檔仍在主目錄的 `.doit/tasks/`'],
+  ['--set base=']);
+textCheck('worktree=off：沒有 worktree 的任務主目錄必須乾淨、在主目錄裝依賴與跑基準', st0,
+  ['**沒有 worktree 的任務**（設定 `off`，或 `auto` 而主目錄沒被佔用）', '主目錄 `git status --porcelain` 必須為空', '不要替使用者決定', '依賴裝在主目錄、基準在主目錄跑', '（只適用於會建 worktree 的任務）']);
+textCheck('任務檔與寫入工具：worktree 設定三個值與 off 時一次一個任務', namedSec(skillText, '任務檔與寫入工具'),
+  ['**要不要建 worktree 看設定 `worktree`**', '`off`（預設）不建', '`auto` 只有主目錄已被另一個未結束任務佔用時才建', '`always` 每個任務都建', '`--new` 會被拒（一個專案一次一個任務）']);
 const order0 = ['log.js" --config','`log.js --show` 看有沒有未結束的任務', '- 建立任務檔：', '- **在 worktree 裡安裝依賴**', '- 在 worktree 裡跑一次基準檢查'].map((s) => st0.indexOf(s));
 check('階段 0 順序：讀設定 → --show → 建任務 → 在 worktree 裝依賴 → 在 worktree 跑基準', order0.every((i, n) => i >= 0 && (n === 0 || i > order0[n - 1])), JSON.stringify(order0));
 textCheck('階段 0：主目錄不乾淨不停下（D4），階段 2 重疊才列阻擋型疑問', st0 + st2,
@@ -565,9 +577,9 @@ textCheck('階段 0：基準產物被 guard-dirty 擋下時不記錯誤、不刪
   ['**基準產物**', 'guard-dirty 會擋下', '不記 `[錯誤]`、不刪檔', '列給使用者決定加進 `.gitignore` 或 `.git/info/exclude`'], ['處理乾淨再建任務']);
 textCheck('階段 1、6、7：讀與跑都在 worktree，審查的專案路徑填 worktree', st1 + st6 + st7,
   ['讀的是 worktree 裡的程式碼（與 HEAD 相同）', '在 worktree 裡跑計畫列的所有測試與指令（`cd <worktree 絕對路徑> && <指令>`）', '專案路徑填 worktree 絕對路徑', '`git -C <專案路徑> diff <起始SHA>`']);
-textCheck('階段 4、5：批准後下一步是做步驟 1，階段 5 不再開分支，wip commit 帶 -C，implementer 的專案路徑是 worktree', st4 + st5,
-  ['--set 狀態=已批准 --set "下一步=做步驟 1"', '第一件事是 `--set 狀態=實作中 --set "下一步=步驟 1：<這一步做什麼>"`', '`git -C <worktree 絕對路徑> add <這一步的檔案>`', '`git -C <worktree 絕對路徑> commit -m "wip: 步驟 N <摘要>"`', '專案路徑（填 worktree 絕對路徑）'],
-  ['開分支', '--set 分支=', '是否沿用', '`git commit -m "wip:']);
+textCheck('階段 4、5：批准後下一步是做步驟 1；沒有 worktree 才開分支，有 worktree 先改實作中；wip commit 帶 -C，implementer 的專案路徑是 worktree', st4 + st5,
+  ['--set 狀態=已批准 --set "下一步=做步驟 1"', '沒有 worktree 的任務：開分支 `<type>/<kebab-name>`', '`--set 分支=<名稱> --set 狀態=實作中 --set "下一步=步驟 1：<這一步做什麼>"`', '有 worktree 的任務：分支與 worktree 在階段 0 建任務時已經建好', '第一件事是 `--set 狀態=實作中 --set "下一步=步驟 1：<這一步做什麼>"`', '`git -C <worktree 絕對路徑> add <這一步的檔案>`', '`git -C <worktree 絕對路徑> commit -m "wip: 步驟 N <摘要>"`', '專案路徑（填 worktree 絕對路徑）'],
+  ['`git commit -m "wip:']);
 const onPara = (stage8.split('**`commit=on`（預設）**')[1] || '').split('**交付 commit 失敗**')[0];
 const offPara = (stage8.split('**`commit=off`**')[1] || '').split('**PR**')[0];
 textCheck('階段 8 commit=on：交付 commit 做在 worktree，卡片附 git merge 與 git worktree remove，doit 不自動刪', onPara,
@@ -581,7 +593,7 @@ const gateSec = namedSec(reviewText, '完成門檻');
 textCheck('review.md 完成門檻與交付段：worktree、commit=on 附 merge 與 remove、commit=off 寫明成果只在 worktree', gateSec,
   ['| 4 | 任務的 worktree 沒有計畫沒提到的檔案變更 | `git -C <worktree 絕對路徑> status --porcelain`', '`git -C <worktree 絕對路徑> commit …`', '在主目錄執行的 `git merge <分支>`', '`git worktree remove <worktree 路徑>`（裝過依賴或有未追蹤檔時要加 `--force`）', 'doit 不自動刪 worktree', '成果只存在 worktree 且未 commit', '「移除 worktree 前要先在 worktree 裡 commit，否則成果會消失」', '不附 merge 與 remove 指令', '`git -C <worktree 絕對路徑> push …`'],
   ['工作目錄']);
-const tplPath = '專案路徑：<任務的 worktree 絕對路徑；舊格式任務填主目錄>';
+const tplPath = '專案路徑：<任務的 worktree 絕對路徑；沒有 worktree 的任務填主目錄>';
 check('implement.md 與 review.md 模板的專案路徑寫明填 worktree 路徑（1 個與 3 個），不再有未註明的寫法', implRef.split(tplPath).length - 1 === 1 && reviewText.split(tplPath).length - 1 === 3 && !(implRef + reviewText).includes('專案路徑：<絕對路徑>'));
 textCheck('implement.md：範圍核對與 wip commit 帶 git -C <worktree>，不再寫工作目錄', implRef,
   ['`git -C <worktree> status --porcelain` 列出的檔案都在這一步的「改哪些檔案」裡', '`git -C <worktree> commit -m "wip: 步驟 N …"`', '`cd <worktree> && <指令>`', '`log.js --claim <任務檔名>`'],
@@ -589,10 +601,10 @@ textCheck('implement.md：範圍核對與 wip commit 帶 git -C <worktree>，不
 check('review.md 不再寫工作目錄，審查 sha 從 worktree 取', !reviewText.includes('工作目錄') && reviewText.includes('`git -C <worktree 絕對路徑> rev-parse --short HEAD`'));
 const claimRules = ['只有一個就直接 `log.js --claim <任務檔名>` 接手', '已從別的 session 接手，原 session 不再受限', '有多個就列出來'];
 textCheck('go「接續」：自己沒有任務時先 --show 再 --claim（單一直接接手、多個才問），檢查改成對 worktree', namedSec(skillText, '接續'),
-  [...claimRules, '`git worktree list`', '`git -C <worktree> branch --show-current` 等於「分支」欄', '`git -C <worktree> merge-base --is-ancestor <sha> HEAD`', '`git -C <worktree> status --porcelain`', 'worktree 不見了', '舊格式任務（沒有 `worktree` 欄）照舊在主目錄檢查'],
+  [...claimRules, '`git worktree list`', '`git -C <worktree> branch --show-current` 等於「分支」欄', '`git -C <worktree> merge-base --is-ancestor <sha> HEAD`', '`git -C <worktree> status --porcelain`', 'worktree 不見了', '沒有 worktree 的任務（`worktree` 欄空白，含舊格式任務）照舊在主目錄檢查'],
   ['工作目錄']);
 textCheck('plan-format「接續檢查」：--claim 規則與 worktree 檢查，舊格式照舊', namedSec(planFmt, '接續檢查'),
-  [...claimRules, '`git worktree list`', '`git -C <worktree> branch --show-current`', '`git -C <worktree> merge-base --is-ancestor <起始SHA> HEAD`', '`git -C <worktree> status --porcelain`', '不見了算差異，問使用者', '舊格式任務（沒有 `worktree` 欄）照舊'],
+  [...claimRules, '`git worktree list`', '`git -C <worktree> branch --show-current`', '`git -C <worktree> merge-base --is-ancestor <起始SHA> HEAD`', '`git -C <worktree> status --porcelain`', '不見了算差異，問使用者', '沒有 worktree 的任務（`worktree` 欄空白，含舊格式任務）'],
   ['`git status --porcelain`', '`git branch --show-current`']);
 const resumeText = fs.readFileSync(path.join(PLUGIN, 'skills', 'resume', 'SKILL.md'), 'utf8');
 textCheck('resume：只有一個可接手就直接 --claim 並說明，多個才問，都沒有才說沒有可接續', resumeText,
@@ -671,6 +683,7 @@ git(['config', 'user.name', 'test'], dt);
 fs.writeFileSync(path.join(dt, 'README.md'), '# test\n');
 git(['add', '.'], dt);
 git(['commit', '-q', '-m', 'init'], dt);
+wtAlways(dt);
 const gdEvent = (cwd, session_id) => ({ hook_event_name: 'PostToolUse', tool_name: 'Bash', cwd, session_id, tool_input: { command: 'sed -i s/a/b/ README.md' }, tool_response: {} });
 const gd = (sid = 'A', cwd = dt) => run(path.join(HOOKS, 'guard-dirty.js'), gdEvent(cwd, sid), cwd);
 const blocked = (r) => !!(r.json && r.json.decision === 'block');
@@ -767,6 +780,7 @@ const mkRepo = (prefix) => {
   fs.writeFileSync(path.join(d, 'README.md'), '# test\n');
   git(['add', '.'], d);
   git(['commit', '-q', '-m', 'init'], d);
+  wtAlways(d);
   return d;
 };
 const now = new Date();
@@ -1127,6 +1141,35 @@ check('sessions/ 下有 a.b：可接手清單只有 j，nosession 的 n 不出�
 const jStart = (run(path.join(HOOKS, 'session-start.js'), startEvent({ cwd: jr, session_id: 'C' }), jr).json || { hookSpecificOutput: {} }).hookSpecificOutput.additionalContext || '';
 check('sessions/ 下有 a.b：session-start 的清單裡 n 只出現一次', jStart.split(`- ${tname('n')}：`).length === 2, jStart);
 fs.rmSync(jr, { recursive: true, force: true });
+
+console.log('\n[18] 設定 worktree=off（預設）／auto');
+const wo = mkRepo('doit-wtoff-');
+fs.rmSync(path.join(wo, STATE, 'config.json'));
+check('--config 印出 worktree: off（預設）', /worktree: off（預設）/.test(runLog(['--config'], wo).out));
+const woA = runLog(['--new', 'a', '--set', '下一步=探索'], wo, 'A');
+check('off：A --new a 成功，不建 worktree，分支「尚未建立」、worktree 欄空白', woA.code === 0 && woA.out.includes('worktree: 無') &&
+  !fs.existsSync(path.join(wo, STATE, 'worktrees')) && fieldOf(tfile('a', wo), '分支') === '尚未建立' && fieldOf(tfile('a', wo), 'worktree') === '' &&
+  git(['status', '--porcelain'], wo).stdout.trim() === '', woA.out + woA.err);
+const woB = runLog(['--new', 'b'], wo, 'B');
+check('off：主目錄已被 A 的任務佔用，B --new 被拒，訊息提示 worktree=auto，沒有任務檔', woB.code === 1 && woB.err.includes(tname('a')) && woB.err.includes('worktree=auto') && !fs.existsSync(tfile('b', wo)), woB.err);
+const woEdit = (sid) => run(path.join(HOOKS, 'guard-edit.js'), editEvent(path.join(wo, 'src', 'a.js'), { cwd: wo, session_id: sid }), wo);
+check('off：A 探索中改主目錄檔被擋', denied(woEdit('A')));
+check('off：沒有任務的 C 改主目錄檔放行', allowed(woEdit('C')));
+runLog(['--set', '狀態=待使用者'], wo, 'A');
+// 空的對話紀錄：只靠掃紀錄判斷時會放行，靠自己的指標判斷才會擋
+const woTr = path.join(wo, STATE, 'empty-transcript.jsonl');
+fs.writeFileSync(woTr, '');
+const woStop = (sid) => run(path.join(HOOKS, 'guard-stop.js'), stopEvent(false, { cwd: wo, session_id: sid, transcript_path: woTr }), wo);
+check('off：A 下一步空白 → guard-stop 依自己的指標擋（對話紀錄裡沒有 log.js 也擋）', (woStop('A').json || {}).decision === 'block');
+check('off：C → guard-stop 放行', allowed(woStop('C')));
+check('auto：--config worktree=auto 寫入', runLog(['--config', 'worktree=auto'], wo).code === 0);
+const woB2 = runLog(['--new', 'b'], wo, 'B');
+check('auto：主目錄被佔用時 B --new 建 worktree 與分支 doit/b', woB2.code === 0 && fs.existsSync(wt('b', wo)) && fieldOf(tfile('b', wo), '分支') === 'doit/b' && fieldOf(tfile('b', wo), 'worktree') === `${STATE}/worktrees/${day}-b`, woB2.out + woB2.err);
+runLog(['--close', '中止'], wo, 'A');
+const woC = runLog(['--new', 'c'], wo, 'C');
+check('auto：A 的任務結束後主目錄沒被佔用，C --new 不建 worktree', woC.code === 0 && fieldOf(tfile('c', wo), 'worktree') === '' && !fs.existsSync(wt('c', wo)), woC.out + woC.err);
+check('worktree=maybe 被拒', runLog(['--config', 'worktree=maybe'], wo).code !== 0);
+fs.rmSync(wo, { recursive: true, force: true });
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(failures ? `\n${failures} 個失敗` : '\n全部通過');

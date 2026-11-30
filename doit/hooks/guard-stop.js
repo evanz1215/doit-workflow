@@ -19,7 +19,7 @@ const key = lib.sessionKey(input.session_id);
 const task = lib.findTask(root, key);
 if (lib.isClosed(task)) lib.allow();
 const own = lib.readPointer(root, key);
-const mine = key !== lib.NO_SESSION && !!task.fields['worktree'] && !!own && own.name === task.name;
+const mine = key !== lib.NO_SESSION && !!own && own.name === task.name;
 
 // 共用任務只擋「這個 session 有動過任務」的情況。一個純問答 session（沒跑過 log.js、沒載入 doit skill）
 // 不該被要求替別的 session 填下一步，它也沒有依據可填。

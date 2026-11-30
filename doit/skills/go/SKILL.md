@@ -34,9 +34,10 @@ hooks 只管擁有任務的 session：沒有任務的 session 改主目錄的檔
 ## 任務檔與寫入工具
 
 - 任務檔在主目錄的 `.doit/tasks/<日期>-<slug>.md`，每個 session 用自己的指標 `.doit/sessions/<session id>` 指向它：一個 session 一個任務。不進 git。`.doit/` 不是敏感目錄，Edit/Write 不會被擋。
-- **每個任務一個 git worktree**：`log.js --new` 建任務時一併建 worktree（`.doit/worktrees/<日期>-<slug>`）與分支（`<類型>/<slug>`），寫進任務檔的 `worktree` 與 `分支` 欄。改檔、跑測試、commit 都在 worktree 裡做，主目錄不動。
+- **要不要建 worktree 看設定 `worktree`**（`/doit:init`）：`off`（預設）不建；`auto` 只有主目錄已被另一個未結束任務佔用時才建；`always` 每個任務都建。`off` 時主目錄已有未結束任務，`--new` 會被拒（一個專案一次一個任務）。
+- **有 worktree 的任務**：`log.js --new` 一併建 worktree（`.doit/worktrees/<日期>-<slug>`）與分支（`<類型>/<slug>`），寫進任務檔的 `worktree` 與 `分支` 欄。改檔、跑測試、commit 都在 worktree 裡做，主目錄不動。
 - `.doit/` 只在主目錄，worktree 裡沒有。log.js 在主目錄或 worktree 裡執行結果相同，都讀寫主目錄那一份。
-- **舊格式任務**（`.doit/ACTIVE` 指向、沒有 `worktree` 欄）照舊規則做完：對所有 session 生效、在主目錄的分支上做；分支欄是「尚未建立」時，批准後要先開分支，並在同一次 log.js 呼叫 `--set 分支=<名稱> --set 狀態=實作中 --set "下一步=步驟 1：<這一步做什麼>"`。下面寫到 worktree 的地方，舊格式任務一律換成主目錄。
+- **沒有 worktree 的任務**（`worktree` 欄空白，包含 `.doit/ACTIVE` 指向的舊格式任務）：在主目錄的分支上做。`分支` 欄是「尚未建立」，批准後要先開分支，並在同一次 log.js 呼叫 `--set 分支=<名稱> --set 狀態=實作中 --set "下一步=步驟 1：<這一步做什麼>"`。下面寫到 worktree 的地方一律換成主目錄、git 指令不帶 `-C` 也可以；階段 0 的主目錄必須乾淨（見階段 0）。有自己 session 指標的任務只管這個 session；舊格式任務對所有 session 生效。
 - **頂端欄位與紀錄行一律用 log.js 寫**（有格式驗證、自動時間戳、自動插到「## 紀錄」小節）。
 - **其餘小節直接用 Edit 寫**：填「需求原文」「基準檢查」「影響範圍」三節的內容，以及在檔尾追加 `## 計畫 vN`。不要用 node -e、`cat >>` heredoc 或其他 shell 腳本改任務檔：長段含反引號與表格的 Markdown 會被 Bash 工具的解析器拒跑。
 - 不確定用法時 `node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --help`。
@@ -175,7 +176,7 @@ Claude Code 會在執行前靜態檢查 Bash 指令，複合指令常被擋下�
    - **都沒有**：沒有可接續的任務。
 
    接著跑 `log.js --config` 重新讀設定（使用者可能在中斷期間改過）。
-2. 對任務的 worktree 檢查（絕對路徑是主目錄加「worktree」欄）：worktree 目錄存在（`git worktree list`）；`git -C <worktree> branch --show-current` 等於「分支」欄；「起始SHA」是 worktree HEAD 的祖先（`git -C <worktree> merge-base --is-ancestor <sha> HEAD`）；`git -C <worktree> status --porcelain` 與最後幾行紀錄相符。舊格式任務（沒有 `worktree` 欄）照舊在主目錄檢查：目前分支等於「分支」欄，「尚未建立」則應在 base 上。
+2. 對任務的 worktree 檢查（絕對路徑是主目錄加「worktree」欄）：worktree 目錄存在（`git worktree list`）；`git -C <worktree> branch --show-current` 等於「分支」欄；「起始SHA」是 worktree HEAD 的祖先（`git -C <worktree> merge-base --is-ancestor <sha> HEAD`）；`git -C <worktree> status --porcelain` 與最後幾行紀錄相符。沒有 worktree 的任務（`worktree` 欄空白，含舊格式任務）照舊在主目錄檢查：目前分支等於「分支」欄，「尚未建立」則應在 base 上。
    - **差異能用計畫解釋就繼續**：未 commit 的檔案正好是「下一步」那一步「改哪些檔案」欄的檔案、或紀錄說要做的 wip commit 已存在，這是中斷在四拍之間的正常現象。`commit=off` 時沒有 wip commit，只對照紀錄與 worktree：已記 `[完成]` 的步驟，它的檔案修改應該都還在 worktree。記一行 `[紀錄] 接續核對：…` 說明判斷，從對應的那一拍繼續（通常是第 2 拍：驗證）。「下一步」寫著「（平行）」時，未 commit 檔案都在這批各步清單的聯集內，處理見 `references/implement.md`「接續」。
    - **其他差異問使用者**：worktree 不見了、改到計畫外的檔案、分支不對、起始 SHA 不是祖先、紀錄說已 commit 但 git log 沒有。列出差異，`--set 狀態=待使用者 --set "下一步=使用者決定如何處理接續時的差異"`，不自動修。
    - 接續時順便重讀一次上一步新增或修改的測試檔，確認斷言真的比對具體值，不是 `assert.ok` 這類永遠通過的寫法。
@@ -188,7 +189,7 @@ Claude Code 會在執行前靜態檢查 Bash 指令，複合指令常被擋下�
 - 讀 `CLAUDE.md`、`AGENTS.md`、`README.md`、`CONTRIBUTING.md`（有哪個讀哪個），整理與這次任務相關的慣例與禁止事項。
 - 從 `package.json` / `pyproject.toml` / `Makefile` / `go.mod` / CI 設定找測試、lint、型別檢查、build 指令，**記下來源檔案**。找不到的不猜，列為「無基準」並在計畫中標明。
 - **執行任何指令前先看副作用**：會寫 DB、打外部服務、寄信、刪資料的，只在確認目標是本機或測試環境時才跑；無法確認就不跑，記為未驗證。
-- 讀設定：`node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --config`，記下 `commit`、`pr`、`implementer`、`implementer_model`（沒有設定檔時是預設值 commit=on、pr=off、implementer=medium、implementer_model=inherit）。階段 5 的檢查點與派工、階段 8 的交付都照它做，批准請求裡要寫明 commit／pr。
+- 讀設定：`node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --config`，記下 `commit`、`pr`、`implementer`、`implementer_model`、`worktree`（沒有設定檔時是預設值 commit=on、pr=off、implementer=medium、implementer_model=inherit、worktree=off）。階段 5 的檢查點與派工、階段 8 的交付都照它做，批准請求裡要寫明 commit／pr。
 - 讀教訓檔：`node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --lessons` 會印出專案（`.doit/LESSONS.md`）與全域（`~/.doit/LESSONS.md`）兩份；全域檔在專案目錄外，不要用 cat 或 Read 直接讀。挑相關條目照做。
 - **指令提到計畫檔**（例如「依 `.doit/plans/<檔名>` 的 T2：…」，由 `/doit:plan` 產生）：先讀那份計畫檔。
   - 該任務的目標、範圍、驗收重點，以及它引用的決定與假設，當成需求的一部分。計畫檔「範圍外」列的事這個任務也不做。
@@ -199,9 +200,10 @@ Claude Code 會在執行前靜態檢查 Bash 指令，複合指令常被擋下�
 - `log.js --show` 看有沒有未結束的任務。
   - 別的 session 有未結束任務（輸出列了可接手的任務）：照樣開新任務，不停下問；前置回報多列一行「其他未結束任務：<檔名、狀態>」。
   - 自己這個 session 已有未結束任務：`--new` 會被拒。告訴使用者先 `/doit:resume` 做完或 `/doit:abort` 中止，停下，不建立任務檔。
-- **主目錄有未 commit 的變更時不停下**：在主目錄跑 `git status --porcelain`（`.doit/` 已排除）。有輸出也不要求使用者先 commit 或 stash：worktree 從 HEAD 建立，不含那些變更。前置回報列出這些檔案，建任務後記一行 `[紀錄] 主目錄未 commit 的檔案：<清單>`；探索完若它們與影響範圍重疊，在階段 2 列為阻擋型疑問。
+- **沒有 worktree 的任務**（設定 `off`，或 `auto` 而主目錄沒被佔用）：主目錄 `git status --porcelain` 必須為空（`.doit/` 已排除），不乾淨就請使用者自己 commit 或 stash，不要替使用者決定；依賴裝在主目錄、基準在主目錄跑，下面兩條「在 worktree 裡」換成主目錄；基準跑完再看一次 `git status --porcelain`，有產物照「基準產物」處理。`--new` 的輸出寫「worktree: 無」就是這種任務。
+- **主目錄有未 commit 的變更時不停下**（只適用於會建 worktree 的任務）：在主目錄跑 `git status --porcelain`（`.doit/` 已排除）。有輸出也不要求使用者先 commit 或 stash：worktree 從 HEAD 建立，不含那些變更。前置回報列出這些檔案，建任務後記一行 `[紀錄] 主目錄未 commit 的檔案：<清單>`；探索完若它們與影響範圍重疊，在階段 2 列為阻擋型疑問。
 - 建立任務檔：`log.js --new <slug> --set 類型=<type> --set "下一步=探索"`。類型：feat / fix / refactor / test / perf / docs / chore。
-  - 它會建 worktree 與分支，並印出 worktree 絕對路徑與分支名，記下來。`base` 與 `起始SHA` 沒給時由它填主目錄目前的分支與 HEAD。之後「完整變更」一律以起始 SHA 為基準。
+  - 依設定 `worktree` 建 worktree 與分支，並印出 worktree 絕對路徑與分支名，記下來；印「worktree: 無」時沒有建，分支到階段 5 才開。`base` 與 `起始SHA` 沒給時由它填主目錄目前的分支與 HEAD。之後「完整變更」一律以起始 SHA 為基準。
   - 失敗（分支或 worktree 目錄已存在）時不會留下任務檔、指標或 worktree：照錯誤訊息換一個 slug 重跑。
   - **之後所有「專案路徑」指的是 worktree 絕對路徑**：讀程式碼、改檔、跑指令、git 指令都對 worktree（寫法見「Bash 指令寫法」）。任務檔仍在主目錄的 `.doit/tasks/`。
 - **在 worktree 裡安裝依賴**：worktree 是新的 checkout，沒有 `node_modules` 這類未追蹤的依賴目錄。依 lock 檔判斷安裝指令，用不改 lock 檔的指令（例如有 `package-lock.json` 就用 `npm ci`），寫成 `cd <worktree 絕對路徑> && <安裝指令>`，記下來源（哪個 lock 檔）。專案不需要安裝就略過並在 `## 基準檢查` 記一句。安裝失敗時把確切指令與錯誤記進 `## 基準檢查` 並在前置回報列出，不要改用會改 lock 檔的指令硬裝。
@@ -271,7 +273,8 @@ Claude Code 會在執行前靜態檢查 Bash 指令，複合指令常被擋下�
 
 ## 階段 5：實作
 
-- 分支與 worktree 在階段 0 建任務時已經建好。第一件事是 `--set 狀態=實作中 --set "下一步=步驟 1：<這一步做什麼>"`；沒做這一步，改 worktree 裡的檔會被 hook 擋下。
+- 沒有 worktree 的任務：開分支 `<type>/<kebab-name>`（`git switch -c`），同一次 log.js 呼叫 `--set 分支=<名稱> --set 狀態=實作中 --set "下一步=步驟 1：<這一步做什麼>"`；已在非主幹分支時問是否沿用。
+- 有 worktree 的任務：分支與 worktree 在階段 0 建任務時已經建好。第一件事是 `--set 狀態=實作中 --set "下一步=步驟 1：<這一步做什麼>"`；沒做這一步，改 worktree 裡的檔會被 hook 擋下。
 - **每一步固定四拍，順序不能換、不能跨步**：
   1. 只改這一步「改哪些檔案」欄列的檔案（worktree 裡的絕對路徑）。
   2. 跑這一步「這一步的驗證」欄寫的指令（`cd <worktree 絕對路徑> && <指令>`），看到結果。

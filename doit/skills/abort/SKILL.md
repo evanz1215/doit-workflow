@@ -33,4 +33,4 @@ disable-model-invocation: true
 5. 回報已中止，並列出保留下來的東西：分支名稱、worktree 絕對路徑（主目錄加任務檔的「worktree」欄）、wip commit 數（`git -C <worktree> log --oneline <起始SHA>..HEAD`）、worktree 裡未 commit 的檔案（`git -C <worktree> status --porcelain`）。另列「計畫檔：<改了哪個檔的哪個任務，以及頂端有沒有改成「完成」；沒改時寫該列現在的狀態；沒有來源行寫「任務不是來自計畫檔」>」。不要替使用者刪分支、刪 worktree、還原檔案或 reset。
    - 回報寫明：worktree 與分支原樣保留，doit 不刪。要留下已 commit 的部分，在主目錄執行 `git merge <分支>`。要清掉 worktree 用 `git worktree remove <路徑>`，有未 commit 的變更或未追蹤檔時要加 `--force`，而 `--force` 會丟掉 worktree 裡未 commit 的變更。
    - 中止的是從別的 session 接手的任務時，回報也寫明「已從別的 session 接手後中止，原 session 不再受限」。
-   - 舊格式任務（沒有 `worktree` 欄）：指令在主目錄跑、不帶 `-C`，不列 worktree。
+   - 沒有 worktree 的任務（`worktree` 欄空白，含舊格式任務）：指令在主目錄跑、不帶 `-C`，不列 worktree。

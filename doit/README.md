@@ -25,16 +25,18 @@
 /doit:status         看狀態、各階段耗時與計畫檔進度
 /doit:abort [原因]   中止（會先確認）；自己沒有任務時可接手別的 session 留下的任務再中止
 /doit:init           設定：commit=on|off（預設 on）、pr=on|off（預設 off）、
-                     implementer=medium|high（預設 medium）、implementer_model=inherit|fable|opus|sonnet|haiku（預設 inherit）
+                     implementer=medium|high（預設 medium）、implementer_model=inherit|fable|opus|sonnet|haiku（預設 inherit）、
+                     worktree=off|auto|always（預設 off）
 ```
 
 任務狀態放在目標專案主目錄的 `.doit/`，由 `tools/log.js` 寫入，不進 git。`.doit/archive/` 是使用者手動搬舊任務檔進去的資料夾，doit 不會自動寫入。
 
-一個 session 一個任務、每個任務一個 git worktree：
+一個 session 一個任務，worktree 依設定 `worktree`：
 
-- `/doit:go` 建任務時在 `.doit/worktrees/<任務檔名>` 建立這個任務自己的 worktree 與分支，改檔、跑測試、commit 都在裡面做，主目錄不動。主目錄有未 commit 的變更也能開任務：worktree 從 HEAD 建立，不含那些變更。
+- `off`（預設）：任務在主目錄的分支上做，一個專案一次一個任務；沒有任務的 session 不受限。
+- `auto`：主目錄已被未結束的任務佔用時，新任務才在 `.doit/worktrees/<任務檔名>` 建自己的 worktree 與分支；`always`：每個任務都建。有 worktree 的任務改檔、跑測試、commit 都在裡面做，主目錄不動；主目錄有未 commit 的變更也能開任務（worktree 從 HEAD 建立，不含那些變更）。
 - 不同 session 可以各自開任務，互不影響。
-- 任務做完 doit 不會自動刪 worktree。交付卡片會附 `git merge <分支>`（在主目錄執行）與 `git worktree remove <路徑>`，由使用者自己執行。
+- 有 worktree 的任務做完，doit 不會自動刪 worktree。交付卡片會附 `git merge <分支>`（在主目錄執行）與 `git worktree remove <路徑>`，由使用者自己執行。
 - `/clear` 或重開 session 後 session id 會換新，用 `/doit:resume` 接手原本的任務；接手之前新 session 不受 hooks 限制，只有開 session 時的提示。
 - 0.2.22 以前建立、由 `.doit/ACTIVE` 指向的舊任務照舊規則做完（對所有 session 生效、在主目錄的分支上做）。退回舊版前要注意的事見 repo 根目錄 `README.md` 的「回退到舊版」。
 

@@ -162,7 +162,7 @@ function findTask(root, key) {
 // 所有指向未結束任務的指標
 function listOpenTasks(root) {
   const dir = path.join(wfDir(root), SESSIONS_DIR);
-  if (!fs.existsSync(dir)) return [];
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return [];
   return fs.readdirSync(dir).sort()
     // 檔名不是合法鍵的會被 sessionKey 換成 nosession，等於把 nosession 的任務再列一次
     .filter((session) => sessionKey(session) === session)

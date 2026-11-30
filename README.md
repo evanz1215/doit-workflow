@@ -74,13 +74,13 @@ claude --plugin-dir <clone 路徑>/doit
 | `/doit:resume` | 接續未完成任務；也用來接手別的 session 留下的任務 |
 | `/doit:status` | 看狀態（含各階段耗時、未完成計畫檔的任務進度；問「哪個階段最慢」會彙整所有任務） |
 | `/doit:abort [原因]` | 中止（會先確認）；自己沒有任務時可接手別的 session 留下的任務再中止 |
-| `/doit:init [commit=on\|off] [pr=on\|off] [implementer=medium\|high] [implementer_model=…]` | 專案設定：完成後要不要 commit（預設開）、開 PR（預設關）、從哪一級開始派 implementer 實作（預設中風險）、implementer 用的模型（預設跟主 session 相同） |
+| `/doit:init [commit=on\|off] [pr=on\|off] [implementer=medium\|high] [implementer_model=…] [worktree=off\|auto\|always]` | 專案設定：完成後要不要 commit（預設開）、開 PR（預設關）、從哪一級開始派 implementer 實作（預設中風險）、implementer 用的模型（預設跟主 session 相同）、任務要不要建 git worktree（預設 off） |
 
 任務狀態放在目標專案主目錄的 `.doit/`，不進 git（`log.js --new` 會自動加進 `.git/info/exclude`）。`.doit/archive/` 是使用者手動搬舊任務檔進去的資料夾，doit 不會自動寫入。
 
-- **每個任務一個 worktree**：`/doit:go` 建任務時在 `.doit/worktrees/<任務檔名>` 建立這個任務自己的 git worktree 與分支，改檔、跑測試、commit 都在裡面做，主目錄不動。
+- **worktree 依設定**：預設 `worktree=off`，任務在主目錄的分支上做，一個專案一次一個任務。`auto` 時主目錄已被未結束的任務佔用，新任務才在 `.doit/worktrees/<任務檔名>` 建自己的 git worktree 與分支；`always` 每個任務都建。有 worktree 的任務改檔、跑測試、commit 都在裡面做，主目錄不動。
 - **一個 session 一個任務**：不同 session 可以各自開任務，互不影響；沒有任務的 session 不受 hooks 限制。
-- **做完不自動刪 worktree**：交付卡片會附 `git merge <分支>`（在主目錄執行）與 `git worktree remove <路徑>` 兩條指令，由使用者自己執行。
+- **做完不自動刪 worktree**：有 worktree 的任務，交付卡片會附 `git merge <分支>`（在主目錄執行）與 `git worktree remove <路徑>` 兩條指令，由使用者自己執行。
 - **`/clear` 或重開 session 後**用 `/doit:resume` 接手原本的任務。
 
 ### 回退到舊版

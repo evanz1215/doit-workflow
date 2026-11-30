@@ -13,7 +13,7 @@ const SESSION = lib.sessionKey(process.env.CLAUDE_CODE_SESSION_ID);
 const HELP = `log.js：doit 任務檔寫入工具
 
 用法：
-  node log.js --new <slug> [--set 欄位=值 ...]        建立 worktree（.doit/worktrees/<日期>-<slug>，分支 <類型>/<slug>，沒給類型用 doit/<slug>）、
+  node log.js --new <slug> [--set 欄位=值 ...]        依設定 worktree 建立 worktree（.doit/worktrees/<日期>-<slug>，分支 <類型>/<slug>，沒給類型用 doit/<slug>；off 時不建、分支「尚未建立」）、
                                                        任務檔與這個 session 的指標 .doit/sessions/<session id>（自動把 .doit/ 加進 .git/info/exclude）
   node log.js [--set 欄位=值 ...] "[標籤] 文字" ...     追加紀錄行到「## 紀錄」小節、更新頂端欄位
   node log.js --show                                   印出這個 session 的任務頂端欄位與檔案路徑；沒有任務或任務已結束時列出其他 session 未結束、可接手的任務
@@ -74,6 +74,8 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
   pr        off（預設）| on   on 時完成後 push 並開 PR；需要 commit=on
   implementer        medium（預設）| high   從哪一級開始每步派 doit:implementer 實作；high 時中風險由主 context 自己改
   implementer_model  inherit（預設）| fable | opus | sonnet | haiku   doit:implementer 用的模型；inherit 跟主 session 相同
+  worktree  off（預設）| auto | always   off：任務在主目錄的分支上做，主目錄已有未結束任務時 --new 被拒；
+            auto：主目錄已被未結束任務佔用時才替新任務建 worktree；always：每個任務都建 worktree
 
 紀錄行會自動加上時間戳，並插入「## 紀錄」小節尾端（在 ## 計畫 vN 之前）。
 `;
@@ -112,6 +114,7 @@ const CONFIG_VALUES = {
   pr: ['off', 'on'],
   implementer: ['medium', 'high'],
   implementer_model: ['inherit', 'fable', 'opus', 'sonnet', 'haiku'],
+  worktree: ['off', 'auto', 'always'],
 };
 const CONFIG_DEFAULTS = Object.fromEntries(Object.entries(CONFIG_VALUES).map(([k, v]) => [k, v[0]]));
 const CONFIG_USAGE = Object.entries(CONFIG_VALUES).map(([k, v]) => `${k}=${v.join('|')}`).join('、');
@@ -521,6 +524,14 @@ function main() {
     applySets(fields, args.sets);
     for (const l of args.lines) if (!TAG_RE.test(l)) die(`紀錄行格式不符：${l}`);
 
+    // 主目錄一次只能 checkout 一個分支：已有未結束、沒有 worktree 的任務就算被佔用
+    const occupied = lib.listOpenTasks(root).filter((p) => !p.worktree).map((p) => p.name);
+    const legacy = lib.readLegacy(root);
+    if (!lib.isClosed(legacy) && !legacy.fields['worktree']) occupied.push(legacy.name);
+    const mode = readConfig(root).worktree;
+    const useWt = mode === 'always' || (mode === 'auto' && occupied.length > 0);
+    if (!useWt && occupied.length) die(`主目錄已有未結束的任務 ${occupied[0]}，設定 worktree=off 時一個專案一次只能有一個任務。先完成、中止或用 --claim 接手它；要同時做兩個任務就 --config worktree=auto，新任務會建在自己的 worktree`);
+
     // 先建 worktree，成功才寫指標與任務檔；寫入失敗會把 worktree 與分支收掉，不留殘骸
     const git = (a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
     try {
@@ -534,16 +545,21 @@ function main() {
     const wtAbs = path.join(root, wtRel);
     const hint = `換一個 slug；或確認分支 ${branch} 與目錄 ${wtRel} 都不要了，刪掉目錄並 git branch -D ${branch} 後重試`;
     // 目錄是空的時 git 會直接拿來用，所以自己先擋
-    if (fs.existsSync(wtAbs)) die(`worktree 目錄已存在：${wtRel}。${hint}`);
     ensureExcluded(root);
-    try {
-      git(['worktree', 'add', '-b', branch, wtRel, fields['起始SHA']]);
-    } catch (e) {
-      try { fs.rmSync(wtAbs, { recursive: true, force: true }); } catch { /* 盡力清理 */ }
-      die(`建不了 worktree（分支 ${branch}）：${String(e.stderr || e.message).trim()}\n${hint}`);
+    if (useWt) {
+      if (fs.existsSync(wtAbs)) die(`worktree 目錄已存在：${wtRel}。${hint}`);
+      try {
+        git(['worktree', 'add', '-b', branch, wtRel, fields['起始SHA']]);
+      } catch (e) {
+        try { fs.rmSync(wtAbs, { recursive: true, force: true }); } catch { /* 盡力清理 */ }
+        die(`建不了 worktree（分支 ${branch}）：${String(e.stderr || e.message).trim()}\n${hint}`);
+      }
+      fields['分支'] = branch;
+      fields['worktree'] = wtRel;
+    } else {
+      // 沒有 worktree 的任務在主目錄做，分支到階段 5 才開
+      fields['分支'] = fields['分支'] || '尚未建立';
     }
-    fields['分支'] = branch;
-    fields['worktree'] = wtRel;
     const body = [
       '',
       '## 需求原文',
@@ -571,11 +587,13 @@ function main() {
       const quiet = (f) => { try { f(); } catch { /* 盡力清理 */ } };
       quiet(() => fs.rmSync(taskPath, { force: true }));
       if (wrotePtr) quiet(() => (oldPtr ? fs.writeFileSync(ptrPath, oldPtr) : fs.rmSync(ptrPath, { force: true })));
+      if (!useWt) die(`寫不了指標或任務檔：${e.message}`);
       quiet(() => git(['worktree', 'remove', '--force', wtRel]));
       quiet(() => git(['branch', '-D', branch]));
       die(`寫不了指標或任務檔：${e.message}\n已收掉這次建的 worktree ${wtRel} 與分支 ${branch}`);
     }
-    process.stdout.write(`已建立 ${lib.normalize(path.relative(root, taskPath))}，指標 ${lib.WF_DIR}/${lib.SESSIONS_DIR}/${SESSION} 已指向它\nworktree: ${lib.normalize(wtAbs)}\n分支: ${branch}\n`);
+    process.stdout.write(`已建立 ${lib.normalize(path.relative(root, taskPath))}，指標 ${lib.WF_DIR}/${lib.SESSIONS_DIR}/${SESSION} 已指向它\n` +
+      (useWt ? `worktree: ${lib.normalize(wtAbs)}\n分支: ${branch}\n` : `worktree: 無（在主目錄做；設定 worktree=${mode}）\n分支: ${fields['分支']}\n`));
     return;
   }
 
@@ -616,7 +634,7 @@ function main() {
     }
     // 顯示的任務已結束時也列：否則舊 ACTIVE 已結束的 repo 裡，新 session 永遠看不到可接手清單
     const others = lib.isClosed(task) ? claimable() : [];
-    if (others.length) process.stdout.write('其他 session 未結束、可用 --claim <任務檔名> 接手的任務：\n' + others.map((p) => `  ${p.name}（狀態「${p.status}」，worktree ${p.worktree}）\n`).join(''));
+    if (others.length) process.stdout.write('其他 session 未結束、可用 --claim <任務檔名> 接手的任務：\n' + others.map((p) => `  ${p.name}（狀態「${p.status}」，worktree ${p.worktree || '無（在主目錄）'}）\n`).join(''));
     return;
   }
   if (!task) die('沒有進行中的任務（這個 session 沒有任務指標，也沒有共用的任務；--show 可列出能接手的任務）');
