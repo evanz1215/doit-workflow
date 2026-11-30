@@ -54,7 +54,21 @@ base：<分支>　起始 SHA：<sha>
 - 最多兩輪。兩輪後仍有沒修掉的 blocker，照常送批准，但批准請求裡要逐條列出未解決意見與你的理由，讓使用者決定。
 - 不採納的理由要具體到這個專案（例如「此 API 只有內部一個呼叫者，見影響範圍」），不能只寫「不需要」。
 
-## 呼叫 verifier（高風險，階段 7，在 reviewer 之前）
+## 高風險：平行派 verifier 與 reviewer
+
+高風險的階段 7 同時跑 verifier 與 reviewer，prompt 用下面兩節的模板，結果各自照兩節的格式記結論行與意見行。
+
+- **派發**：同一則訊息裡各一個前景 Agent 呼叫（`doit:verifier` 與 `doit:reviewer`），呼叫前各輸出一行派工通知；兩邊都回來才處理結果。
+- **合併去重**：兩邊的 blocker／major／minor 合併去重，同一處問題只修一次；修正行兩邊各記一行（`[紀錄] 已修正 verifier <等級>：…` 與 `[紀錄] 已修正 reviewer <等級>：…`）。
+- **路徑**：兩邊都沒有要修的 blocker／major → 進階段 8。有要修的（不論只有 verifier、只有 reviewer 或兩邊都有；verifier 結論「通過」但有要修的 major 也一樣）→ 合併後一起修，派新的 implementer（見 `implement.md`「審查後的修正」）。修正動到測試以外的檔案就**兩邊一起重審**，同樣在同一則訊息平行派（verifier 用「重審 verifier」的 prompt，reviewer 用「重審」模板）；只動測試檔就不重審，由主流程重跑受影響的驗證並記 `[證據 標準N]`。
+- **輪數**：修正輪數最多兩輪。一輪＝一批修正加隨後的重審，因另一邊修正而觸發的重審不另算。兩輪後仍有未處理的 blocker／major，`--set 狀態=待使用者 --set "下一步=使用者決定如何處理審查意見"` 停下，把未解決意見列給使用者。中風險只有 reviewer，同樣是修正輪數最多兩輪。
+- **修正前快照**（中風險同樣適用）：每一批修正在第一次派修正 implementer 前拍一次（主流程自己修時是動手改之前），同一批之後的派工不再拍。跑 `git -C <worktree 絕對路徑> stash create`，空輸出（沒有未 commit 的變更）時改跑 `git -C <worktree 絕對路徑> rev-parse HEAD`，記一行 `[紀錄] 修正前快照 <sha>`。重審 diff 一律用 `git -C <專案路徑> diff <快照 sha>`，`commit=on` 與 `commit=off` 都只看到這次修正。快照 sha 找不到（`git -C <worktree 絕對路徑> cat-file -e <sha>` 失敗）時改用 `git -C <專案路徑> diff <起始SHA>` 全量，並在重審 prompt 註明「快照遺失，這是全量 diff」。
+- **中斷後接續**：依任務檔紀錄的順序看三個時間點，不看 `git status`。
+  1. 第一輪：某個審查者在任務裡還沒有任何結論行 → 只重派它。
+  2. 最新一行 `[紀錄] 修正前快照 <sha>` 之後還沒有 `[紀錄] 已修正` 行：`git -C <worktree 絕對路徑> diff <快照 sha>` 為空 → 修正還沒開始，重新派修正；不為空 → 直接對這批修正做 `implement.md`「核對」三件事（範圍看 `git -C <worktree 絕對路徑> diff <快照 sha>` 的檔案是否都在意見指到的檔案內），過了記已修正行，不過照「沒過的處理」重派。不走 `implement.md`「接續」以未 commit 檔案判斷的規則（`commit=off` 時整個任務都未 commit，那條必然問使用者）。
+  3. 這批 `[紀錄] 已修正` 行之後，某個審查者還沒有新的結論行 → 只重派它的重審。
+
+## 呼叫 verifier（高風險，階段 7）
 
 用 Agent 工具呼叫 `doit:verifier`，前景執行。狀態已是「待審查」。
 
@@ -91,12 +105,24 @@ prompt 只包含以下內容，**不包含實作過程、不包含任務檔裡�
 結果處理：
 
 - 寫進任務檔：`[審查 verifier @<目前 HEAD 短 sha>] 結論：通過 | 未通過`，再逐條 `[審查 verifier] [blocker|major|minor] <意見> → <處理：要修 | 不採納：理由 | 記下>`。修正紀錄格式：意見行照舊記當下的處理；每條 blocker／major 修完各記一行 `[紀錄] 已修正 verifier <blocker|major>：<意見摘要> → <怎麼改>`，一條一行，不能一行帶過多條；blocker 不能不採納。verifier 標「無法驗證（UI）」的標準，確認任務檔已有主流程記的瀏覽器證據（見 `ui-verify.md`）；沒有就先補。
-- 未通過或有 blocker：回階段 5 對應步驟修（高風險由新的 implementer 修，見 `implement.md`「審查後的修正」），修完依「重審條件」重送 verifier，prompt 寫「只重跑以下標準：<編號>」。最多兩輪。
-- **結論「通過」但有要修的 major**：看修正動到什麼。
-  - 動到測試以外的檔案：修完**重送 verifier**（新的前景呼叫），prompt 寫「只重跑：<那條意見的重現指令或輸入>，以及標準 <受影響的編號>」，計入兩輪上限。理由：verifier 的價值在實跑，修正本身是一次新的行為改變，只讓 reviewer 讀 diff 等於沒人跑過它。
-  - 只動測試檔（例如把永遠通過的斷言改成比對具體值）：不用重送，主流程重跑那個測試並記 `[證據 標準N]`。
-- verifier 回「通過」而且沒有待重跑的修正之後，才呼叫 reviewer。reviewer 的 prompt 可在「## 變更」後加一行「verifier 結論：通過（<日期>）」，不附 verifier 的過程。
-- 兩輪後仍未通過：`--set 狀態=待使用者 --set "下一步=使用者決定如何處理 verifier 意見"`，停下。
+- 有要修的 blocker／major（結論「通過」或「未通過」都一樣）：跟 reviewer 的意見合併一起修、兩邊一起重審，輪數照「高風險：平行派 verifier 與 reviewer」的「輪數」。重審用下面的「重審 verifier」prompt。
+
+重審 verifier 的 prompt：上面 verifier 模板的欄位（專案路徑、分支、暫存目錄、需求原文、假設、已定的決定、驗收標準、基準檢查）照舊貼，「## 變更」換成下面一節。**不附你的處理說明、不附上一輪的結論與其他意見。**
+
+```
+## 變更（重審 verifier）
+這是第 <N> 輪重審。
+只看這次修正：git -C <專案路徑> diff <快照 sha>  （含 worktree 未 commit 的變更）
+只重跑：<主流程決定：意見有重現指令或輸入的逐條列出，再加上這批修正動到的檔案所屬步驟在實作步驟表「對應標準」欄的標準編號>
+
+### 上一輪要修的意見
+<逐條貼這批修了的 blocker／major 原文（檔案:行、問題、重現指令或輸入），每條開頭註明來源：[verifier] 或 [reviewer]；只貼意見原文，不附推理、結論與處理說明>
+
+### 這次修正動到的未追蹤檔
+<主流程從修正回報的「改了什麼」中，列出 git status 為 ?? 的檔案；沒有寫「無」>
+```
+
+「只重跑」由主流程決定，不讓 verifier 自己挑。附「這次修正動到的未追蹤檔」是因為 `commit=off` 時新檔一直是未追蹤，快照 diff 看不到。
 
 ## 呼叫 reviewer（中風險與高風險）
 
@@ -136,9 +162,9 @@ prompt 只包含以下內容，**不包含實作過程、不包含你的推理**
 reviewer 回傳的每條意見分 blocker / major / minor。
 
 - 寫進任務檔：先一行 `[審查 reviewer @<目前 HEAD 短 sha>] 結論：可合併 | 需修正`，再逐條 `[審查 reviewer] [blocker|major|minor] <意見> → <處理：要修 | 不採納：理由 | 記下>`。修正紀錄格式：意見行照舊記當下的處理；每條 blocker／major 修完各記一行 `[紀錄] 已修正 reviewer <blocker|major>：<意見摘要> → <怎麼改>`，一條一行，不能一行帶過多條；blocker 不能不採納。
-- **blocker 必須修；major 預設要修**，不採納時照「意見分級怎麼處理」寫理由並列進交付回報。要修的回階段 5 對應的步驟（實作時有派 implementer 的任務派新的 implementer，見 `implement.md`「審查後的修正」；其餘主流程自己改），修完重跑該步驗證。符合「重審條件」才重審 reviewer，用下面的重審模板，**只重審改過的部分**。
+- **blocker 必須修；major 預設要修**，不採納時照「意見分級怎麼處理」寫理由並列進交付回報。要修的回階段 5 對應的步驟（實作時有派 implementer 的任務派新的 implementer，見 `implement.md`「審查後的修正」；其餘主流程自己改），修完重跑該步驗證。修正前照「修正前快照」拍快照。符合「重審條件」才重審 reviewer（高風險兩邊一起重審），用下面的重審模板，**只重審改過的部分**。
 - **審查後的修正不做 wip commit**，留在 worktree 等交付 commit 一起進去。
-- 最多兩輪。兩輪後仍有未處理的 blocker 或 major，`--set 狀態=待使用者 --set "下一步=使用者決定如何處理審查意見"` 停下，把未解決意見列給使用者。
+- 修正輪數最多兩輪，算法照「高風險：平行派 verifier 與 reviewer」的「輪數」。兩輪後仍有未處理的 blocker 或 major，`--set 狀態=待使用者 --set "下一步=使用者決定如何處理審查意見"` 停下，把未解決意見列給使用者。
 - minor 照「意見分級怎麼處理」：預設記下，要修的跟 blocker／major 同一批修。
 
 重審 reviewer 的 prompt：上面 reviewer 模板的欄位（專案路徑、起始 SHA、分支、需求原文、計畫、已定的決定、專案慣例）照舊貼，「## 變更」換成下面的「## 重審」一節。**不附你的處理說明、不附上一輪的結論與其他意見。**
@@ -148,10 +174,10 @@ reviewer 回傳的每條意見分 blocker / major / minor。
 這是第 <N> 輪重審。
 
 ### 上一輪要修的意見
-<逐條貼這次修了的 blocker／major 原文：檔案:行、問題>
+<逐條貼這批修了的 blocker／major 原文（檔案:行、問題），每條開頭註明來源：[verifier] 或 [reviewer]；只貼意見原文，不附推理、結論與處理說明>
 
 ### 變更
-只看自上次審查後的 diff：git -C <專案路徑> diff <上次審查 sha>  （含 worktree 未 commit 的變更）
+只看這次修正：git -C <專案路徑> diff <快照 sha>  （含 worktree 未 commit 的變更）
 
 ### 這次修正動到的未追蹤檔
 <主流程從修正回報的「改了什麼」中，列出 git status 為 ?? 的檔案；沒有寫「無」>

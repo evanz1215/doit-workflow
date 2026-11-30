@@ -174,7 +174,10 @@ check('review.md 重審時貼修改後的計畫全文', /修改後的計畫全�
 check('SKILL.md 階段 3 與階段 7 都寫明內容貼進 prompt', /貼進 prompt/.test(skillText) && /三種審查的 prompt 都把內容貼進去，不給任務檔路徑/.test(skillText));
 
 console.log('\n[4e] verifier 通過但有 major、已定的決定、高風險審查修正');
-check('review.md 有 verifier「通過但有 major」的重跑規則', /結論「通過」但有要修的 major/.test(reviewText) && /重送 verifier/.test(reviewText) && /只動測試檔/.test(reviewText));
+const parallelSec = (reviewText.split(/^## 高風險：平行派 verifier 與 reviewer$/m)[1] || '').split(/^## /m)[0];
+textCheck('review.md：verifier「通過但有 major」併進平行節的統一重審規則，不留專門規則', parallelSec,
+  ['verifier 結論「通過」但有要修的 major 也一樣', '修正動到測試以外的檔案就**兩邊一起重審**', '只動測試檔就不重審，由主流程重跑受影響的驗證並記 `[證據 標準N]`']);
+check('review.md 不再有 verifier 通過但有 major 的專門規則', !reviewText.includes('**結論「通過」但有要修的 major**') && !reviewText.includes('重送 verifier'));
 check('SKILL.md 階段 7 提到通過但有 major 的重送', /結論「通過」但有要修的 major/.test(skillText));
 check('verifier 與 reviewer 的 prompt 模板都有「已定的決定」', (reviewText.match(/^## 已定的決定$/gm) || []).length === 2);
 check('implementer 的 prompt 模板有「已定的決定」', /^## 已定的決定$/m.test(implRef));
@@ -191,7 +194,19 @@ check('implement.md 的每步回報改用階段回報格式', !/用 3 行/.test(
 console.log('\n[4e2] 重審條件、重審模板、minor 預設記下');
 check('review.md 重審條件：修了 blocker／major 且動到測試以外才重審，否則主流程重跑驗證記證據', reviewText.includes('只有修了 blocker 或 major，而且修正動到測試以外的檔案，才重送審查者') && reviewText.includes('只修 minor、或修正只動測試檔時，不重派審查者，由主流程重跑受影響步驟的驗證並記 `[證據 標準N]`'));
 const reReviewTpl = (reviewText.split(/^## 重審$/m)[1] || '').split('```')[0];
-check('review.md 有重審 reviewer 模板：上一輪意見原文、上次審查 sha 之後的 diff、不附處理說明', reReviewTpl.includes('### 上一輪要修的意見') && reReviewTpl.includes('只看自上次審查後的 diff：git -C <專案路徑> diff <上次審查 sha>') && reviewText.includes('**不附你的處理說明、不附上一輪的結論與其他意見。**'));
+check('review.md 有重審 reviewer 模板：上一輪意見原文標來源、修正前快照之後的 diff、不附處理說明', reReviewTpl.includes('### 上一輪要修的意見') && reReviewTpl.includes('每條開頭註明來源：[verifier] 或 [reviewer]；只貼意見原文，不附推理、結論與處理說明') && reReviewTpl.includes('只看這次修正：git -C <專案路徑> diff <快照 sha>') && !reReviewTpl.includes('<上次審查 sha>') && reviewText.includes('**不附你的處理說明、不附上一輪的結論與其他意見。**'));
+textCheck('review.md 平行派發：同一則訊息各一個前景呼叫、各一行派工通知、兩邊都回來才處理', parallelSec,
+  ['同一則訊息裡各一個前景 Agent 呼叫', '呼叫前各輸出一行派工通知', '兩邊都回來才處理結果', '同一處問題只修一次', '`[紀錄] 已修正 verifier <等級>：…` 與 `[紀錄] 已修正 reviewer <等級>：…`', '兩邊都沒有要修的 blocker／major → 進階段 8', '不論只有 verifier、只有 reviewer 或兩邊都有']);
+textCheck('review.md 輪數：修正輪數最多兩輪、另一邊觸發的重審不另算、兩輪後停下', parallelSec,
+  ['修正輪數最多兩輪', '一輪＝一批修正加隨後的重審，因另一邊修正而觸發的重審不另算', '`--set 狀態=待使用者 --set "下一步=使用者決定如何處理審查意見"` 停下']);
+textCheck('review.md 修正前快照：每一批第一次派修正前拍一次、stash create 空輸出改 rev-parse HEAD、紀錄行、兩種 commit 設定都只看修正、找不到改全量', parallelSec,
+  ['每一批修正在第一次派修正 implementer 前拍一次', '同一批之後的派工不再拍', '`git -C <worktree 絕對路徑> stash create`', '空輸出（沒有未 commit 的變更）時改跑 `git -C <worktree 絕對路徑> rev-parse HEAD`', '`[紀錄] 修正前快照 <sha>`', '`commit=on` 與 `commit=off` 都只看到這次修正', 'cat-file -e <sha>` 失敗）時改用 `git -C <專案路徑> diff <起始SHA>` 全量']);
+textCheck('review.md 中斷後接續：三個時間點、不看 git status、只重派、不走 implement.md 未 commit 檔案的接續規則', parallelSec,
+  ['依任務檔紀錄的順序看三個時間點，不看 `git status`', '某個審查者在任務裡還沒有任何結論行 → 只重派它', '最新一行 `[紀錄] 修正前快照 <sha>` 之後還沒有 `[紀錄] 已修正` 行', '為空 → 修正還沒開始，重新派修正', '`implement.md`「核對」三件事', '不走 `implement.md`「接續」以未 commit 檔案判斷的規則', '某個審查者還沒有新的結論行 → 只重派它的重審']);
+const vReTpl = (reviewText.split(/^## 變更（重審 verifier）$/m)[1] || '').split('```')[0];
+textCheck('review.md 重審 verifier prompt：快照 diff、只重跑由主流程依對應標準與重現輸入決定、意見標來源、附未追蹤檔', vReTpl,
+  ['只看這次修正：git -C <專案路徑> diff <快照 sha>', '只重跑：<主流程決定：意見有重現指令或輸入的逐條列出，再加上這批修正動到的檔案所屬步驟在實作步驟表「對應標準」欄的標準編號>', '### 上一輪要修的意見', '每條開頭註明來源：[verifier] 或 [reviewer]', '### 這次修正動到的未追蹤檔']);
+textCheck('review.md 不再寫 verifier 在 reviewer 之前', reviewText, ['## 呼叫 verifier（高風險，階段 7）'], ['在 reviewer 之前', '才呼叫 reviewer']);
 const reviewerText = fs.readFileSync(path.join(PLUGIN, 'agents', 'reviewer.md'), 'utf8');
 const reMode = (reviewerText.split(/^## 重審模式$/m)[1] || '').split(/^## /m)[0];
 check('reviewer 有重審模式：只查上一輪意見與新 blocker／major，新 minor 不觸發下一輪，輸出有上一輪意見行', reMode.includes('逐條確認「上一輪要修的意見」是否真的修掉') && reMode.includes('有沒有引入新的 blocker 或 major') && reMode.includes('（重審，不觸發下一輪）') && /^上一輪意見：.*已修掉／未修掉/m.test(reviewerText));
