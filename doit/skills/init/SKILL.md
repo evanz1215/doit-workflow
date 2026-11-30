@@ -34,12 +34,13 @@ disable-model-invocation: true
    ```
 
    失敗時（格式不符、`pr=on` 但 `commit=off`）照錯誤訊息告訴使用者，不要自己改參數重試。
-3. **沒有參數**：先執行 `node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --config` 印出目前設定，然後**用 AskUserQuestion 工具讓使用者點選**，不要只用文字請使用者自己打參數。一次呼叫、四題：
-   - 第 1 題 header `commit`：「完成任務時要不要做 commit？目前是 <目前值>。」選項 `on` 與 `off`，各附上表格裡的說明；目前的值放第一個並在標籤後加「（目前）」。
-   - 第 2 題 header `pr`：「完成後要不要 push 並開 PR？目前是 <目前值>。」選項 `on` 與 `off`，寫法同上；`on` 的說明註明需要 commit=on。
-   - 第 3 題 header `implementer`：「中風險任務的實作要不要派 implementer subagent？目前是 <目前值>。」選項 `medium` 與 `high`，各附上表格裡的說明，寫法同上。
-   - 第 4 題 header `模型`：「implementer 要用哪個模型？目前是 <目前值>。」選項 `inherit`、`opus`、`sonnet`、`haiku`（選項上限四個；要用 `fable` 時由使用者在「Other」輸入），目前的值放第一個並加「（目前）」。
-   - 一次最多四題，所以 `worktree` 用第二次 AskUserQuestion 呼叫：header `worktree`，「任務要不要建 git worktree？目前是 <目前值>。」選項 `off`、`auto`、`always`，各附上表格裡的說明，目前的值放第一個並加「（目前）」。
+3. **沒有參數**：先執行 `node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --config` 印出目前設定，然後**用 AskUserQuestion 工具讓使用者點選**，不要只用文字請使用者自己打參數。AskUserQuestion 一次最多四題，所以分兩次呼叫；每一題目前的值都放第一個，並在標籤後加「（目前）」。
+   - **第一次呼叫，四題**（影響大、比較常改的）：
+     - 第 1 題 header `worktree`：「任務要不要建 git worktree？目前是 <目前值>。」選項 `off`、`auto`、`always`，各附上表格裡的說明。
+     - 第 2 題 header `commit`：「完成任務時要不要做 commit？目前是 <目前值>。」選項 `on` 與 `off`，各附上表格裡的說明。
+     - 第 3 題 header `pr`：「完成後要不要 push 並開 PR？目前是 <目前值>。」選項 `on` 與 `off`，寫法同上；`on` 的說明註明需要 commit=on。
+     - 第 4 題 header `implementer`：「中風險任務的實作要不要派 implementer subagent？目前是 <目前值>。」選項 `medium` 與 `high`，各附上表格裡的說明。
+   - **第二次呼叫，一題**（大多數人留預設）：header `模型`，「implementer 要用哪個模型？目前是 <目前值>（inherit 是跟主 session 用同一個模型）。」選項 `維持目前（<目前值>）`、`inherit`、`opus`、`sonnet`（選項上限四個；目前值本身是 `inherit` 時第二個改放 `haiku`；要用 `fable` 或其他沒列出的值時由使用者在「Other」輸入）。選「維持目前」就不改。
 
    拿到答案後，只把和目前值不同的項目照第 2 步寫入（例如 `--config pr=on`）；都沒變就不寫檔，直接回報。答案是 commit=off 且 pr=on 時不要寫入，告訴使用者這個組合不成立，請他重選。
    - 環境沒有 AskUserQuestion 工具（例如 headless）時，才改用文字列出目前值與可用的參數寫法，請使用者回覆。
@@ -48,11 +49,11 @@ disable-model-invocation: true
 ```
 ⚙️ doit 設定
 
-- **commit**：<on／off>（<一句話：這代表什麼>）
+- **worktree**：<off／auto／always>（<一句話：這代表什麼>）
+- **commit**：<on／off>（<一句話>）
 - **pr**：<on／off>（<一句話>）
 - **implementer**：<medium／high>（<一句話>）
 - **implementer_model**：<值>（<一句話>）
-- **worktree**：<off／auto／always>（<一句話>）
 - **檔案**：.doit/config.json
 - **生效**：下一個 /doit:go 任務開始時讀取；進行中的任務在接續（/doit:resume）時重新讀取
 ```

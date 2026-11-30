@@ -310,6 +310,8 @@ const implRef = fs.readFileSync(path.join(PLUGIN, 'skills', 'go', 'references', 
 check('階段 5 依 implementer 設定決定中風險派不派，並帶 implementer_model', /`implementer=medium`（預設）/.test(skillText) && /`implementer=high`/.test(skillText) && /implementer_model/.test(skillText) && /implementer_model/.test(implRef) && !/只有\*\*高風險\*\*任務用/.test(implRef));
 const initText = fs.readFileSync(path.join(PLUGIN, 'skills', 'init', 'SKILL.md'), 'utf8');
 check('init 列出 implementer 與 implementer_model 兩個設定', /^\| `implementer` \|/m.test(initText) && /^\| `implementer_model` \|/m.test(initText) && /^argument-hint:.*implementer_model=/m.test(initText));
+const initAsk = ['第 1 題 header `worktree`', '第 2 題 header `commit`', '第 3 題 header `pr`', '第 4 題 header `implementer`', '**第二次呼叫，一題**', 'header `模型`', '`維持目前（<目前值>）`'].map((s) => initText.indexOf(s));
+check('init 第一輪依序問 worktree、commit、pr、implementer，第二輪只問模型且可維持目前', initAsk.every((i, n) => i >= 0 && (n === 0 || i > initAsk[n - 1])), JSON.stringify(initAsk));
 check('派 subagent 前要輸出派工通知，description 要寫具體；implement.md 與 review.md 都指回這條', /\*\*派 subagent 前先輸出派工通知\*\*/.test(skillText) && /- 🤖 \*\*派 doit:implementer\*\*/.test(skillText) && /`description` 參數/.test(skillText) && /派工通知/.test(implRef) && /派工通知/.test(reviewText));
 check('SKILL.md 提到 doit:plan-critic 與 doit:verifier', /doit:plan-critic/.test(skillText) && /doit:verifier/.test(skillText));
 check('SKILL.md 不再說高風險關卡尚未實作', !/高風險專屬關卡（plan-critic/.test(skillText));
