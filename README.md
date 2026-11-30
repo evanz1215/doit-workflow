@@ -30,7 +30,9 @@ doit/
   hooks/guard-dirty.js            實作開始前，Bash 指令執行期間不得改任務目錄的檔（PreToolUse 拍快照，PostToolUse／PostToolUseFailure 比對）
   hooks/session-start.js          列出所有未結束任務
   tools/log.js                    任務檔唯一寫入工具；建任務時建 worktree、`--claim` 接手
-  test/run-tests.js               hooks 與 log.js 的測試
+  test/run-tests.js               整套測試入口（把 test/*.test.js 交給 node --test 平行跑）
+  test/*.test.js                  hooks、log.js 與文件的分檔測試
+  test/helpers.js                 測試共用 helper
 ```
 
 ### 安裝
@@ -93,8 +95,16 @@ claude --plugin-dir <clone 路徑>/doit
 
 ### 測試
 
+整套（`doit/test/*.test.js` 由 node --test 平行跑）：
+
 ```bash
 node doit/test/run-tests.js
+```
+
+單檔（`node doit/test/<檔>.test.js` 則列出每條 ok／FAIL）：
+
+```bash
+node --test doit/test/<檔>.test.js
 ```
 
 ```bash

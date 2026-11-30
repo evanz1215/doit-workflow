@@ -53,7 +53,13 @@
 node doit/test/run-tests.js
 ```
 
-用假的 hook 事件跑每個 hook 與 log.js，確認擋／放行為、欄位驗證、標籤格式、教訓檔讀寫。不需要 Claude Code。
+用假的 hook 事件跑每個 hook 與 log.js，確認擋／放行為、欄位驗證、標籤格式、教訓檔讀寫。不需要 Claude Code。各段拆在 `doit/test/*.test.js`，`run-tests.js` 把它們交給 node --test 平行跑。只跑單檔：
+
+```
+node --test doit/test/<檔>.test.js
+```
+
+或 `node doit/test/<檔>.test.js` 列出每條 ok／FAIL。
 
 ### 沙盒測試（整個流程在 headless Claude Code 跑一次）
 

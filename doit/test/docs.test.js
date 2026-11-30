@@ -320,6 +320,10 @@ textCheck('根 README 使用說明與目錄結構：worktree 位置、多 sessio
 textCheck('doit/README：硬規則、worktree 使用說明、沙盒測試在 worktree、指向根 README 的回退說明', pluginReadme,
   ['實作中只能改任務的 worktree', 'commit 必須做在任務的 worktree', 'hooks 只管擁有任務的 session', '`.doit/worktrees/<任務檔名>`', '`git merge <分支>`', '`git worktree remove <路徑>`', '用 `/doit:resume` 接手', '不在沙盒目錄本身的分支上', '「回退到舊版」'],
   oldHookText);
+for (const [name, t] of [['根 README', rootReadme], ['doit/README', pluginReadme]]) {
+  textCheck(`${name} 測試說明寫明整套與單檔兩種跑法`, t, ['node doit/test/run-tests.js', 'node --test doit/test/<檔>.test.js', 'doit/test/*.test.js']);
+}
+check('根 README 檔案樹列出 test/*.test.js 與 test/helpers.js', ['test/*.test.js', 'test/helpers.js'].every((s) => rootReadmeLines.some((l) => l.trim().startsWith(s))));
 const design0 = (designText.split(/^## 0\. /m)[1] || '').split(/^## /m)[0];
 textCheck('workflow-design 第 0 節列出 sessions 指標、worktree、hooks 只管擁有任務的 session、--claim，剩餘限制與 README 一致', design0,
   ['`.doit/sessions/<session id>`', '`.doit/worktrees/<任務檔名>`', 'hooks 只管擁有任務的 session', '`log.js --claim <任務檔名>`', '在 `/doit:resume` 接手之前，新 session 不受 hooks 限制', '只檢查 `git commit` 的目標目錄', ...dirtyLimitText],
@@ -328,7 +332,7 @@ const designLegacy = designText.split(/^## 0\. /m)[0].split(/\r?\n/).concat((des
   .filter((l) => /ACTIVE|開分支/.test(l) && !/實作現況|第 0 節/.test(l));
 check('workflow-design 第 0 節以外提到 ACTIVE 或開分支的行都註明實作現況或指向第 0 節（Hooks 表由表後一句註明）',
   designLegacy.every((l) => l.startsWith('| `')) && designText.includes('表中的「ACTIVE 任務」在實作現況是「這個 session 自己的任務」'), JSON.stringify(designLegacy));
-check('plugin.json 版號是 0.2.25', JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version === '0.2.25');
+check('plugin.json 版號是 0.2.26', JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version === '0.2.26');
 textCheck('review.md：verifier 與 reviewer 寫明修正行格式，門檻第 3 列與設完成處指向 log.js 檢查', reviewText,
   ['`[紀錄] 已修正 verifier <blocker|major>：<意見摘要> → <怎麼改>`', '`[紀錄] 已修正 reviewer <blocker|major>：<意見摘要> → <怎麼改>`', '一條一行，不能一行帶過多條；blocker 不能不採納',
     '| `log.js` 設成完成時自動檢查（缺審查結論、待處理的 blocker／major 沒有對應修正行', '被拒時照訊息補齊 |',
