@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+'use strict';
+// 完成門檻（[22]）。
+
+const fs = require('fs');
+const path = require('path');
+const { STATE, check, done, runLog, mkRepo, ptrText, tfile, fieldOf } = require('./helpers');
+
+console.log('\n[22] 完成門檻：設完成前機械檢查計畫版本、證據、審查');
+{ // 獨立區塊：變數名不和前面段落衝突
+const ga = mkRepo('doit-gate-');
+fs.rmSync(path.join(ga, STATE, 'config.json'));
+const gFile = () => path.join(ga, STATE, 'tasks', ptrText('G', ga));
+const gText = () => fs.readFileSync(gFile(), 'utf8');
+const PV = ['--set', '計畫版本=1'];
+const EV = '[證據 標準1] 測試通過';
+const RV = '[審查 reviewer @abc1234] 結論：可合併';
+const NF = '[審查 reviewer @abc1234] 結論：需修正';
+let gN = 0;
+// 開新任務（newArgs 接在 --new gN 後）、依序跑 steps、再跑 closeArgs；ok 時要變成完成，否則 exit 1、訊息含 must、任務檔不變，之後中止
+const gate = (name, newArgs, steps, closeArgs, ok, must = []) => {
+  const n = runLog(['--new', `g${++gN}`, ...newArgs], ga, 'G');
+  const st = steps.map((s) => runLog(s, ga, 'G'));
+  const before = gText();
+  const r = runLog(closeArgs || ['--close', '完成'], ga, 'G');
+  const setup = n.code === 0 && st.every((s) => s.code === 0);
+  if (ok) check(name, setup && r.code === 0 && fieldOf(gFile(), '狀態') === '完成', n.err + r.err);
+  else {
+    check(name, setup && r.code === 1 && gText() === before && must.every((s) => r.err.includes(s)), `${n.err}${r.err}缺：${must.filter((s) => !r.err.includes(s)).join('｜')}`);
+    runLog(['--close', '中止'], ga, 'G');
+  }
+  return r;
+};
+// 標準 3
+gate('標準 3：計畫版本 0 設完成被拒（含「計畫版本」）', ['--set', '等級=低', EV], [], null, false, ['計畫版本']);
+gate('標準 3：沒有 [證據 標準 設完成被拒（含「證據」）', ['--set', '等級=低', ...PV], [], null, false, ['證據']);
+// 標準 4
+gate('標準 4：中風險沒有 reviewer 結論行被拒（含 reviewer）', [...PV, EV], [], null, false, ['reviewer']);
+const g4h = gate('標準 4：高風險有 reviewer 沒有 verifier 被拒（含 verifier）', ['--set', '等級=高', ...PV, EV, RV], [], null, false, ['verifier']);
+check('標準 4：高風險只缺 verifier 時不報 reviewer', !g4h.err.includes('缺 reviewer'), g4h.err);
+// 標準 5
+gate('標準 5：blocker 標「→ 不採納」被拒，解除方式是交使用者', [...PV, EV, NF, '[審查 reviewer] [blocker] a.js 會崩 → 不採納：不會發生'], [], null, false, ['blocker', '不採納', '--set 狀態=待使用者']);
+gate('標準 5：major 標「→ 不採納：」冒號後空白被拒', [...PV, EV, NF, '[審查 reviewer] [major] 命名不清 → 不採納：  '], [], null, false, ['沒寫理由']);
+gate('標準 5：major 標「→ 不採納：<理由>」通過', [...PV, EV, NF, '[審查 reviewer] [major] 命名不清 → 不採納：沿用既有命名'], [], null, true);
+// 標準 6
+const MJ = (s) => `[審查 reviewer] [major] ${s} → 要修`;
+gate('標準 6：一條「→ 要修」的 major 沒有修正行被拒，訊息含修正行格式', [...PV, EV, NF, MJ('a')], [], null, false, ['1 條待處理的 major', '[紀錄] 已修正 reviewer major：']);
+gate('標準 6：補一行 [紀錄] 已修正 reviewer major：… → … 後通過', [...PV, EV, NF, MJ('a')], [['[紀錄] 已修正 reviewer major：a → 改了 a.js']], null, true);
+gate('標準 6：兩條待處理只補一行仍被拒', [...PV, EV, NF, MJ('a'), MJ('b'), '[紀錄] 已修正 reviewer major：a → 改了'], [], null, false, ['2 條待處理的 major，只有 1 行修正紀錄']);
+gate('標準 6：一條意見行寫「→ 已修正」、另一條「→ 要修」沒有修正行被拒（意見行不抵修正行）', [...PV, EV, NF, '[審查 reviewer] [major] a → 已修正：改了', MJ('b')], [], null, false, ['1 條待處理的 major，只有 0 行修正紀錄']);
+gate('標準 6：verifier 的修正行不抵 reviewer 的 major', [...PV, EV, NF, MJ('a'), '[紀錄] 已修正 verifier major：a → 改了'], [], null, false, ['[紀錄] 已修正 reviewer major：']);
+gate('標準 6：blocker 的修正行不抵 major', [...PV, EV, NF, MJ('a'), '[紀錄] 已修正 reviewer blocker：a → 改了'], [], null, false, ['[紀錄] 已修正 reviewer major：']);
+gate('標準 6：blocker「→ 要修」＋ blocker 修正行通過', [...PV, EV, NF, '[審查 reviewer] [blocker] a → 要修', '[紀錄] 已修正 reviewer blocker：a → 改了'], [], null, true);
+// 標準 7
+gate('標準 7：結論「需修正」而沒有 blocker／major 行被拒，交使用者', [...PV, EV, NF], [], null, false, ['需修正', '沒有任何 blocker／major', '--set 狀態=待使用者']);
+gate('標準 7：「第 2 輪結論：未通過（…）」而沒有 blocker／major 行被拒', [...PV, EV, '[審查 reviewer @abc1234] 第 2 輪結論：未通過（還有問題）'], [], null, false, ['「未通過」']);
+gate('標準 7：前一輪有待處理意見，最後一輪重審結論可合併且無 blocker／major 時通過', [...PV, EV, NF, MJ('a'), '[審查 reviewer @def5678] 結論：可合併（第 2 輪）'], [], null, true);
+gate('標準 7：「結論： 可合併」冒號後多空白仍通過', [...PV, EV, '[審查 reviewer @abc1234] 結論： 可合併'], [], null, true);
+// 標準 5：半形冒號
+gate('標準 5：major 標「→ 不採納: <理由>」（半形冒號）通過', [...PV, EV, NF, '[審查 reviewer] [major] 命名不清 → 不採納: 沿用既有命名'], [], null, true);
+gate('標準 5：major 標「→ 不採納:」（半形）冒號後空白被拒', [...PV, EV, NF, '[審查 reviewer] [major] 命名不清 → 不採納:  '], [], null, false, ['沒寫理由']);
+gate('標準 5：blocker 標「→ 不採納: x」（半形）被拒', [...PV, EV, NF, '[審查 reviewer] [blocker] a.js 會崩 → 不採納: x'], [], null, false, ['blocker 不能不採納']);
+// 標準 8：紀錄行夾換行時，換行後的行沒有時間戳、門檻看不到，一律拒絕
+gate('標準 8：--close 完成帶含換行的紀錄行被拒，任務檔不變', [...PV, EV, RV], [], ['--close', '完成', '[紀錄] x\n[審查 reviewer @b] 結論：需修正\n[審查 reviewer] [blocker] y → 不採納'], false, ['不能含換行', '拆成多個參數']);
+const gNl = runLog(['--new', 'nl', '[紀錄] a\r\n[完成] b'], ga, 'G');
+check('標準 8：--new 帶含換行的紀錄行被拒，不留任務檔', gNl.code === 1 && gNl.err.includes('不能含換行') && !fs.existsSync(tfile('nl', ga)), gNl.err);
+// 標準 8
+gate('標準 8：低風險、計畫版本 1、證據寫在同一次 --close 完成、沒有審查時通過', ['--set', '等級=低', ...PV], [], ['--close', '完成', EV], true);
+check('標準 8：同一次 --close 帶的證據行有寫入', /\] \[證據 標準1\] 測試通過\n/.test(gText()));
+runLog(['--new', `g${++gN}`], ga, 'G');
+check('--new 沒帶等級時不記等級紀錄', /\[紀錄\] 任務建立\n/.test(gText()) && !/等級 →/.test(gText()));
+const g8a =runLog(['--close', '中止'], ga, 'G');
+check('標準 8：--close 中止不受門檻影響（計畫版本 0、沒證據、沒審查）', g8a.code === 0 && fieldOf(gFile(), '狀態') === '中止', g8a.err);
+runLog(['--new', `g${++gN}`], ga, 'G');
+const g8Before = gText();
+const g8 = runLog(['--close', '完成', '[紀錄] 這行不該寫入'], ga, 'G');
+check('標準 8：被拒時逐項列出缺計畫版本、缺證據、缺 reviewer，各附解除方式', g8.code === 1 &&
+  ['計畫版本是 0', '--set 計畫版本=N', '缺證據', '缺 reviewer 的審查結論行', '--set 狀態=實作中 --set "下一步=…" 回階段 7'].every((s) => g8.err.includes(s)) &&
+  (g8.err.match(/^ {2}\d+\. /gm) || []).length === 3, g8.err);
+check('標準 8：訊息寫明這次帶的紀錄行沒有寫入、沒有跳過旗標，任務檔與呼叫前完全相同', g8.err.includes('這次帶的紀錄行沒有寫入') && g8.err.includes('沒有跳過旗標') && gText() === g8Before && !gText().includes('這行不該寫入'), g8.err);
+// P-005：照訊息的解除方式做真的能成功
+const g8u = runLog(['--set', '狀態=待使用者', '--set', '下一步=問使用者'], ga, 'G');
+const g8i = runLog(['--set', '狀態=實作中', '--set', '下一步=補做'], ga, 'G');
+runLog([...PV], ga, 'G');
+const g8ok = runLog(['--close', '完成', EV, RV], ga, 'G');
+check('標準 8：被拒後 --set 狀態=待使用者、回實作中都成功，補齊計畫版本、證據、審查後設完成成功', g8u.code === 0 && g8i.code === 0 && g8ok.code === 0 && fieldOf(gFile(), '狀態') === '完成', g8u.err + g8i.err + g8ok.err);
+// 標準 11
+gate('標準 11：修正只用舊寫法記而有待處理 major 被拒，訊息含修正行格式', [...PV, EV, NF, MJ('a'), '[審查 reviewer] [minor] 第 2 輪三條 → 已修正：x', '[紀錄] verifier 的 major → 已修正：y'], [], null, false, ['[紀錄] 已修正 reviewer major：']);
+// 標準 12
+gate('標準 12：中風險同一次 --set 等級=低 --set 狀態=完成被拒（含「等級」）', [...PV, EV], [], ['--set', '等級=低', '--set', '狀態=完成'], false, ['等級']);
+gate('標準 12：先定成中、另一次降成低再設完成，仍依紀錄的「等級 → 中」要求 reviewer', [...PV, EV], [['--set', '等級=中'], ['--set', '等級=低']], null, false, ['reviewer']);
+gate('標準 12：--new 後在階段 3 定成低（紀錄只有「等級 → 低」）可正常完成', [...PV, EV], [['--set', '等級=低']], null, true);
+gate('標準 12：--new --set 等級=低 之後升成中，完成時要求 reviewer', ['--set', '等級=低', ...PV, EV], [['--set', '等級=中']], null, false, ['reviewer']);
+gate('標準 12：--new --set 等級=中 之後降成低，完成時仍要求 reviewer', ['--set', '等級=中', ...PV, EV], [['--set', '等級=低']], null, false, ['reviewer']);
+// 標準 13
+gate('標準 13：高風險 verifier 通過、reviewer 可合併、計畫版本 1、有證據 → 完成', ['--set', '等級=高', ...PV, EV, '[審查 verifier @abc1234] 結論：通過', RV], [], null, true);
+// 標準 14
+const gPtr = ptrText('G', ga);
+for (const s of ['完成', '中止']) {
+  const r = runLog(['--new', 'x', '--set', `狀態=${s}`], ga, 'G');
+  check(`標準 14：--new x --set 狀態=${s} → exit 1，沒有任務檔、指標不變`, r.code === 1 && !fs.existsSync(tfile('x', ga)) && ptrText('G', ga) === gPtr && fs.readdirSync(path.join(ga, STATE, 'tasks')).length === gN, r.err);
+}
+const g14 = runLog(['--new', 'y', '--set', '等級=低'], ga, 'G');
+check('標準 14：--new y --set 等級=低 照常建立，紀錄含 [紀錄] 等級 → 低', g14.code === 0 && /\] \[紀錄\] 等級 → 低\n/.test(fs.readFileSync(tfile('y', ga), 'utf8')), g14.err);
+runLog(['--close', '中止'], ga, 'G');
+// 標準 11：沒有「計畫版本」「等級」欄的舊格式任務
+const gOld = path.join(ga, STATE, 'tasks', 'old.md');
+fs.writeFileSync(gOld, ['---', '狀態: 待審查', '分支: feat/old', '下一步: 收尾', '---', '', '## 紀錄', `[2026-11-25 10:00:00] ${EV}`, `[2026-11-25 10:01:00] ${RV}`, ''].join('\n'));
+fs.writeFileSync(path.join(ga, STATE, 'ACTIVE'), 'old.md\n');
+const gOldBefore = fs.readFileSync(gOld, 'utf8');
+const gOldR = runLog(['--close', '完成'], ga);
+check('標準 11：沒有計畫版本、等級欄的舊格式任務設完成被拒（含「計畫版本」），檔案不變', gOldR.code === 1 && gOldR.err.includes('計畫版本') && fs.readFileSync(gOld, 'utf8') === gOldBefore, gOldR.err);
+fs.rmSync(ga, { recursive: true, force: true });
+}
+
+done();
