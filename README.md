@@ -11,7 +11,7 @@ v0.2 範圍：低／中／高風險、brownfield、一般模式、每個 session
 
 hooks 防的是流程漂移，不是刻意繞過。剩餘限制：
 
-- 用 Bash 改檔（`sed -i`、重導向）由 guard-dirty 事後抓：指令已經執行。它只檢查擁有任務的 session 的任務 worktree，而且只在實作開始前（已批准，或鎖定狀態且還沒進過「實作中」）；實作開始後回到鎖定狀態時用 Bash 改檔抓不到。主目錄不檢查，所以 agent 在實作開始前用 Bash 改到主目錄的檔抓不到（主目錄可能有使用者自己的變更，分不出是誰改的）。實作開始前，在 worktree 裡安裝依賴或跑基準測試留下未被 gitignore 的產物也會被擋，要使用者決定加進 `.gitignore` 或 `.git/info/exclude`。
+- 用 Bash 改檔（`sed -i`、重導向）由 guard-dirty 事後抓：指令已經執行。它檢查任務的目錄（有 worktree 是 worktree，沒有是主目錄），只在實作開始前（已批准，或鎖定狀態且還沒進過「實作中」）；實作開始後回到鎖定狀態時用 Bash 改檔抓不到。它只擋這個 session 的指令執行期間的變更（PreToolUse 拍快照，PostToolUse 與 PostToolUseFailure 比對），失敗的指令也檢查；指令開始前就有的變更（使用者或別的 session 改的）不擋。沒處理的變更會持續擋，直到檔案回到改動前的狀態，或使用者在對話中明確同意後用 `log.js --dirty-ok "<使用者原話>"` 清除。仍然擋不到或會誤判的情況：在 agent 指令執行的同一段時間被別人改的檔會被算到 agent 頭上（主目錄的檔不給還原指示）；跑過背景指令後退回整個目錄比對（off 模式下會再出現被別人的修改擋下的情況）；hook 本身逾時或當掉時那個指令的變更漏掉；有 worktree 的任務不檢查主目錄，所以 agent 在實作開始前用 Bash 改到主目錄的檔抓不到。實作開始前安裝依賴或跑基準測試留下未被 gitignore 的產物也會被擋，要使用者決定加進 `.gitignore` 或 `.git/info/exclude`。
 - `/clear` 或重開 session 後 session id 會換新。任務在 `/doit:resume` 接手之前，新 session 不受 hooks 限制，只有 session-start 的提示。
 - guard-commit 只檢查 `git commit` 的目標目錄（`-C` 與 hook 輸入的 `cwd`），不檢查 `push`／`merge` 指向哪裡。`--git-dir`、`--work-tree`、先 `cd` 回主目錄再 commit、`git -C` 給 Git Bash 形式路徑（`/c/Users/…`）或變數時判斷不了目標目錄（最後一種會被保守擋下）。
 - `bash -lc` 合寫旗標、pwsh 帶值的選項（如 `-ExecutionPolicy Bypass -Command`）、`cmd /c git`、PowerShell `& git push`／`Start-Process git`、`eval`、腳本檔內呼叫 git、gh 帶值的選項（`gh --repo x pr merge`、`gh -R x pr merge`、`gh pr -R x merge`）、大寫 `GH pr merge` 擋不到。
@@ -27,7 +27,7 @@ doit/
   hooks/guard-edit.js             計畫未批准不得改主目錄與任務 worktree 的檔；實作中只能改任務的 worktree；只管擁有任務的 session
   hooks/guard-commit.js           未完成不得交付 commit / push / merge（含 gh pr merge、bash -c 引號內的 git）；commit 必須做在任務的 worktree
   hooks/guard-stop.js             離開前必須填「下一步」（改狀態沒帶下一步會被清空）；只看這個 session 自己的任務（舊格式任務只在這個 session 跑過寫入類 log.js（--new／--set／--close／紀錄行）時才擋）
-  hooks/guard-dirty.js            實作開始前 Bash 指令跑完任務的 worktree 要乾淨
+  hooks/guard-dirty.js            實作開始前，Bash 指令執行期間不得改任務目錄的檔（PreToolUse 拍快照，PostToolUse／PostToolUseFailure 比對）
   hooks/session-start.js          列出所有未結束任務
   tools/log.js                    任務檔唯一寫入工具；建任務時建 worktree、`--claim` 接手
   test/run-tests.js               hooks 與 log.js 的測試

@@ -40,7 +40,7 @@ disable-model-invocation: true
      - 第 2 題 header `commit`：「完成任務時要不要做 commit？目前是 <目前值>。」選項 `on` 與 `off`，各附上表格裡的說明。
      - 第 3 題 header `pr`：「完成後要不要 push 並開 PR？目前是 <目前值>。」選項 `on` 與 `off`，寫法同上；`on` 的說明註明需要 commit=on。
      - 第 4 題 header `implementer`：「中風險任務的實作要不要派 implementer subagent？目前是 <目前值>。」選項 `medium` 與 `high`，各附上表格裡的說明。
-   - **第二次呼叫，一題**（大多數人留預設）：header `模型`，「implementer 要用哪個模型？目前是 <目前值>（inherit 是跟主 session 用同一個模型）。」選項 `維持目前（<目前值>）`、`inherit`、`opus`、`sonnet`（選項上限四個；目前值本身是 `inherit` 時第二個改放 `haiku`；要用 `fable` 或其他沒列出的值時由使用者在「Other」輸入）。選「維持目前」就不改。
+   - **第二次呼叫，一題**（大多數人留預設）：header `模型`，「implementer 要用哪個模型？目前是 <目前值>（inherit 是跟主 session 用同一個模型）。」第一個選項是 `維持目前（<目前值>）`，後三個從 `inherit`、`opus`、`sonnet`、`haiku` 依序挑出不等於目前值的前三個（選項上限四個；要用 `fable` 或其他沒列出的值時由使用者在「Other」輸入）。選「維持目前」就不改。
 
    拿到答案後，只把和目前值不同的項目照第 2 步寫入（例如 `--config pr=on`）；都沒變就不寫檔，直接回報。答案是 commit=off 且 pr=on 時不要寫入，告訴使用者這個組合不成立，請他重選。
    - 環境沒有 AskUserQuestion 工具（例如 headless）時，才改用文字列出目前值與可用的參數寫法，請使用者回覆。

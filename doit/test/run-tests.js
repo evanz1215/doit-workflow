@@ -637,24 +637,32 @@ const limits = (rootReadme.split('剩餘限制：')[1] || '').split('```')[0];
 const oldHookText = ['已批准但未開分支', '分支尚未建立', '工作目錄要乾淨', '有未完成任務時提示'];
 textCheck('根 README「回退到舊版」：舊 hooks 只讀 .doit/ACTIVE 全部放行、資料不遺失、退版前後與升級各怎麼做', subSec(rootReadme, '回退到舊版'),
   ['只讀 `.doit/ACTIVE`', '會被當成不存在，hooks 全部放行', '不會遺失', '先把未結束任務做完或中止', '`git worktree remove <路徑>` 後在主目錄 checkout 該分支，把任務檔名寫進 `.doit/ACTIVE`', '照舊規則做完（對所有 session 生效、在主目錄的分支上做）']);
-textCheck('根 README 剩餘限制：/clear 後接手前不受限、guard-dirty 只查任務 worktree、guard-commit 只查 commit 目標目錄，bash -lc 那條保留', limits,
-  ['`/clear` 或重開 session 後 session id 會換新', '在 `/doit:resume` 接手之前，新 session 不受 hooks 限制，只有 session-start 的提示', '只檢查擁有任務的 session 的任務 worktree', '主目錄不檢查', '`.gitignore` 或 `.git/info/exclude`', '只檢查 `git commit` 的目標目錄（`-C` 與 hook 輸入的 `cwd`），不檢查 `push`／`merge` 指向哪裡', '`--git-dir`、`--work-tree`', '`/c/Users/…`', '`bash -lc` 合寫旗標'],
-  oldHookText);
+const dirtyLimitText = ['指令執行期間', 'PostToolUseFailure', 'log.js --dirty-ok "<使用者原話>"', '背景指令', '有 worktree 的任務不檢查主目錄', '逾時或當掉'];
+textCheck('根 README 剩餘限制：/clear 後接手前不受限、guard-dirty 只擋指令執行期間的變更並列出擋不到的情況、guard-commit 只查 commit 目標目錄，bash -lc 那條保留', limits,
+  ['`/clear` 或重開 session 後 session id 會換新', '在 `/doit:resume` 接手之前，新 session 不受 hooks 限制，只有 session-start 的提示', ...dirtyLimitText, '`.gitignore` 或 `.git/info/exclude`', '只檢查 `git commit` 的目標目錄（`-C` 與 hook 輸入的 `cwd`），不檢查 `push`／`merge` 指向哪裡', '`--git-dir`、`--work-tree`', '`/c/Users/…`', '`bash -lc` 合寫旗標'],
+  [...oldHookText, '只檢查擁有任務的 session 的任務 worktree']);
+const gdTreeLine = rootReadmeLines.find((l) => l.trim().startsWith('hooks/guard-dirty.js')) || '';
+check('根 README 檔案樹的 guard-dirty 說明寫明 PreToolUse 拍快照、PostToolUseFailure 比對', gdTreeLine.includes('PreToolUse 拍快照') && gdTreeLine.includes('PostToolUseFailure'), gdTreeLine);
+check('workflow-design 歷史對照表保留 v0.2.10 新增 guard-dirty，並補上 PreToolUse 拍快照', designText.split(/\r?\n/).some((l) => l.includes('v0.2.10 新增 guard-dirty') && l.includes('PreToolUse 拍快照')));
+textCheck('init 模型題：後三個選項依序挑出不等於目前值的前三個，沒有 inherit 特例', initText,
+  ['第一個選項是 `維持目前（<目前值>）`，後三個從 `inherit`、`opus`、`sonnet`、`haiku` 依序挑出不等於目前值的前三個'], ['目前值本身是 `inherit` 時']);
+textCheck('go 階段 0 基準產物：使用者確認不用處理後用 --dirty-ok 清除', (st0.split('**基準產物**')[1] || '').split('\n')[0],
+  ['使用者確認不用處理後，用 `node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --dirty-ok "<使用者原話>"` 清除未解決清單']);
 textCheck('根 README 使用說明與目錄結構：worktree 位置、多 session、不自動刪、merge 與 remove 指令、/clear 後 resume，沒有舊 hook 描述', rootReadme,
-  ['每個 session 一個任務、每個任務一個 git worktree', '`.doit/worktrees/<任務檔名>`', '沒有任務的 session 不受 hooks 限制', '`git merge <分支>`', '`git worktree remove <路徑>`', '用 `/doit:resume` 接手', 'commit 必須做在任務的 worktree', '任務的 worktree 要乾淨', '列出所有未結束任務', '`--claim` 接手'],
+  ['每個 session 一個任務、每個任務一個 git worktree', '`.doit/worktrees/<任務檔名>`', '沒有任務的 session 不受 hooks 限制', '`git merge <分支>`', '`git worktree remove <路徑>`', '用 `/doit:resume` 接手', 'commit 必須做在任務的 worktree', 'PreToolUse 拍快照', '列出所有未結束任務', '`--claim` 接手'],
   oldHookText);
 textCheck('doit/README：硬規則、worktree 使用說明、沙盒測試在 worktree、指向根 README 的回退說明', pluginReadme,
   ['實作中只能改任務的 worktree', 'commit 必須做在任務的 worktree', 'hooks 只管擁有任務的 session', '`.doit/worktrees/<任務檔名>`', '`git merge <分支>`', '`git worktree remove <路徑>`', '用 `/doit:resume` 接手', '不在沙盒目錄本身的分支上', '「回退到舊版」'],
   oldHookText);
 const design0 = (designText.split(/^## 0\. /m)[1] || '').split(/^## /m)[0];
 textCheck('workflow-design 第 0 節列出 sessions 指標、worktree、hooks 只管擁有任務的 session、--claim，剩餘限制與 README 一致', design0,
-  ['`.doit/sessions/<session id>`', '`.doit/worktrees/<任務檔名>`', 'hooks 只管擁有任務的 session', '`log.js --claim <任務檔名>`', '在 `/doit:resume` 接手之前，新 session 不受 hooks 限制', '只檢查 `git commit` 的目標目錄'],
-  ['分支尚未建立', '工作目錄要乾淨']);
+  ['`.doit/sessions/<session id>`', '`.doit/worktrees/<任務檔名>`', 'hooks 只管擁有任務的 session', '`log.js --claim <任務檔名>`', '在 `/doit:resume` 接手之前，新 session 不受 hooks 限制', '只檢查 `git commit` 的目標目錄', ...dirtyLimitText],
+  ['分支尚未建立', '工作目錄要乾淨', '只檢查擁有任務的 session 的任務 worktree']);
 const designLegacy = designText.split(/^## 0\. /m)[0].split(/\r?\n/).concat((designText.split(/^## 1\. /m)[1] || '').split(/\r?\n/))
   .filter((l) => /ACTIVE|開分支/.test(l) && !/實作現況|第 0 節/.test(l));
 check('workflow-design 第 0 節以外提到 ACTIVE 或開分支的行都註明實作現況或指向第 0 節（Hooks 表由表後一句註明）',
   designLegacy.every((l) => l.startsWith('| `')) && designText.includes('表中的「ACTIVE 任務」在實作現況是「這個 session 自己的任務」'), JSON.stringify(designLegacy));
-check('plugin.json 版號是 0.2.23', JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version === '0.2.23');
+check('plugin.json 版號是 0.2.24', JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version === '0.2.24');
 textCheck('go 階段 2：「先 commit 再開始」先確認 worktree 乾淨且沒有自己的 commit，再 reset --hard、更新起始SHA、重跑基準；不用 merge', st2,
   ['**確認從起始SHA 做**', '`[紀錄] 使用者確認從起始SHA 做，不含主目錄未 commit 的變更`', '**先 commit 再開始**', '`git -C <worktree 絕對路徑> status --porcelain` 與 `git -C <worktree 絕對路徑> log --oneline <起始SHA>..HEAD` 都沒有輸出', '有輸出就不要 reset，列出差異問使用者', '`git -C <worktree 絕對路徑> reset --hard <base 分支>`', '不要用 `git merge`', '--set 起始SHA=<git rev-parse <base 分支> 的完整 sha>', '重跑基準檢查，重看影響範圍裡被那次 commit 改到的檔案']);
 check('go 階段 2：確認乾淨寫在 reset --hard 之前', st2.indexOf('都沒有輸出') >= 0 && st2.indexOf('都沒有輸出') < st2.indexOf('reset --hard <base 分支>`。'));
