@@ -179,6 +179,7 @@ Claude Code 會在執行前靜態檢查 Bash 指令，複合指令常被擋下�
 2. 對任務的 worktree 檢查（絕對路徑是主目錄加「worktree」欄）：worktree 目錄存在（`git worktree list`）；`git -C <worktree> branch --show-current` 等於「分支」欄；「起始SHA」是 worktree HEAD 的祖先（`git -C <worktree> merge-base --is-ancestor <sha> HEAD`）；`git -C <worktree> status --porcelain` 與最後幾行紀錄相符。沒有 worktree 的任務（`worktree` 欄空白，含舊格式任務）照舊在主目錄檢查：目前分支等於「分支」欄，「尚未建立」則應在 base 上。
    - **差異能用計畫解釋就繼續**：未 commit 的檔案正好是「下一步」那一步「改哪些檔案」欄的檔案、或紀錄說要做的 wip commit 已存在，這是中斷在四拍之間的正常現象。`commit=off` 時沒有 wip commit，只對照紀錄與 worktree：已記 `[完成]` 的步驟，它的檔案修改應該都還在 worktree。記一行 `[紀錄] 接續核對：…` 說明判斷，從對應的那一拍繼續（通常是第 2 拍：驗證）。「下一步」寫著「（平行）」時，未 commit 檔案都在這批各步清單的聯集內，處理見 `references/implement.md`「接續」。
    - **其他差異問使用者**：worktree 不見了、改到計畫外的檔案、分支不對、起始 SHA 不是祖先、紀錄說已 commit 但 git log 沒有。列出差異，`--set 狀態=待使用者 --set "下一步=使用者決定如何處理接續時的差異"`，不自動修。
+   - **狀態「待審查」且任務檔有 `[紀錄] 修正前快照` 行**：照 `references/review.md`「中斷後接續」判斷，不用這裡以 `git status` 對照紀錄的規則（`commit=on` 時審查修正也不 commit，對照紀錄必然有差異）。
    - 接續時順便重讀一次上一步新增或修改的測試檔，確認斷言真的比對具體值，不是 `assert.ok` 這類永遠通過的寫法。
 3. 依「狀態」與「下一步」繼續。**狀態「待批准」時重新提交計畫等批准，不能直接開工**；「待使用者」且計畫版本 0 時重新列出未回答的釐清問題。
 
@@ -302,7 +303,7 @@ Claude Code 會在執行前靜態檢查 Bash 指令，複合指令常被擋下�
 
 - **低風險**：跳過，直接進階段 8。
 - **中風險**：讀 `references/review.md`，呼叫 `doit:reviewer` subagent（前景執行，等它回來），輸入只有：需求原文、計畫 vN 的做法／假設／已定的決定／驗收標準／實作步驟／範圍外、取得 `git -C <專案路徑> diff <起始SHA>` 的指令（含 worktree 裡未 commit 的變更）與列出未追蹤新檔的 `git -C <專案路徑> status --porcelain --untracked-files=all` 指令、專案路徑與慣例。專案路徑填 worktree 絕對路徑，這兩條指令因此是在 worktree 上執行。**不給實作過程、不給你的推理**。
-- **高風險**：同一則訊息平行派 `doit:verifier` 與 `doit:reviewer`，都前景執行，兩邊都回來才處理結果。verifier 的輸入只有：需求原文、假設、已定的決定、驗收標準表、基準檢查的指令與結果、取得 diff 的指令、專案路徑（同樣填 worktree 絕對路徑）、暫存目錄路徑（給它放邊界測試腳本，不得放進專案）；reviewer 的輸入同中風險。兩邊的意見合併去重一起修，修正動到測試以外的檔案就兩邊一起重審。細節見 `references/review.md`「高風險：平行派 verifier 與 reviewer」。
+- **高風險**：同一則訊息平行派 `doit:verifier` 與 `doit:reviewer`，都前景執行，兩邊都回來才處理結果。verifier 的輸入只有：需求原文、假設、已定的決定、驗收標準表、基準檢查的指令與結果、取得 diff 的指令、專案路徑（同樣填 worktree 絕對路徑）、暫存目錄路徑（給它放邊界測試腳本，不得放進專案）；reviewer 的輸入同中風險，另外加上 `review.md` reviewer 模板裡「高風險才加」的平行提示行。兩邊的意見合併去重一起修，修正動到測試以外的檔案就兩邊一起重審。細節見 `references/review.md`「高風險：平行派 verifier 與 reviewer」。
 - **三種審查的 prompt 都把內容貼進去，不給任務檔路徑**：計畫、假設、驗收標準再長也照貼。任務檔的紀錄節有你的處理說明與先前審查的結論，審查者讀到就不獨立。
 - 結果以 `[審查 reviewer @<sha>] 結論：…`／`[審查 verifier @<sha>] 結論：…` 加逐條意見記進任務檔；每條 blocker／major 修完各記一行 `[紀錄] 已修正 <審查者> <等級>：<意見摘要> → <怎麼改>`。blocker 必須修（回階段 5 的對應步驟）；major 預設要修，不採納時要寫具體到這個專案的理由，並在交付回報裡逐條列出；minor 預設記下、列進交付回報，要修的跟 blocker／major 同一批修。完整規則見 `references/review.md`「意見分級怎麼處理」。只有修了 blocker 或 major 而且動到測試以外的檔案才重審（高風險兩邊一起重審；用 review.md 的重審 prompt，只重審改過的部分），其餘由主流程重跑驗證記證據，見 `references/review.md`「重審條件」。每批修正前先拍修正前快照，重審看快照 diff（見 `references/review.md`「修正前快照」）。修正輪數最多兩輪（一輪＝一批修正加隨後的重審，另一邊觸發的重審不另算），之後停下交使用者。
 - **實作時派 implementer 的任務，審查修正也派新的 implementer**（高風險；`implementer=medium` 時含中風險），主流程不自己改（做法見 `references/implement.md`「審查後的修正」）；其餘由主流程自己改。

@@ -200,9 +200,19 @@ textCheck('review.md 平行派發：同一則訊息各一個前景呼叫、各�
 textCheck('review.md 輪數：修正輪數最多兩輪、另一邊觸發的重審不另算、兩輪後停下', parallelSec,
   ['修正輪數最多兩輪', '一輪＝一批修正加隨後的重審，因另一邊修正而觸發的重審不另算', '`--set 狀態=待使用者 --set "下一步=使用者決定如何處理審查意見"` 停下']);
 textCheck('review.md 修正前快照：每一批第一次派修正前拍一次、stash create 空輸出改 rev-parse HEAD、紀錄行、兩種 commit 設定都只看修正、找不到改全量', parallelSec,
-  ['每一批修正在第一次派修正 implementer 前拍一次', '同一批之後的派工不再拍', '`git -C <worktree 絕對路徑> stash create`', '空輸出（沒有未 commit 的變更）時改跑 `git -C <worktree 絕對路徑> rev-parse HEAD`', '`[紀錄] 修正前快照 <sha>`', '`commit=on` 與 `commit=off` 都只看到這次修正', 'cat-file -e <sha>` 失敗）時改用 `git -C <專案路徑> diff <起始SHA>` 全量']);
-textCheck('review.md 中斷後接續：三個時間點、不看 git status、只重派、不走 implement.md 未 commit 檔案的接續規則', parallelSec,
-  ['依任務檔紀錄的順序看三個時間點，不看 `git status`', '某個審查者在任務裡還沒有任何結論行 → 只重派它', '最新一行 `[紀錄] 修正前快照 <sha>` 之後還沒有 `[紀錄] 已修正` 行', '為空 → 修正還沒開始，重新派修正', '`implement.md`「核對」三件事', '不走 `implement.md`「接續」以未 commit 檔案判斷的規則', '某個審查者還沒有新的結論行 → 只重派它的重審']);
+  ['每一批修正在第一次派修正 implementer 前拍一次', '同一批之後的派工不再拍', '`git -C <worktree 絕對路徑> stash create`', '空輸出（沒有未 commit 的變更）時改跑 `git -C <worktree 絕對路徑> rev-parse HEAD`', '`[紀錄] 修正前快照 <sha>：這批要修 <每條意見的摘要，來源標記>；未追蹤：<清單或無>`', '未追蹤清單是快照當下 `git -C <worktree 絕對路徑> status --porcelain --untracked-files=all` 裡 `??` 開頭的檔案', '`commit=on` 與 `commit=off` 都只看到這次修正', 'cat-file -e <sha>` 失敗）時改用 `git -C <專案路徑> diff <起始SHA>` 全量'],
+  ['記一行 `[紀錄] 修正前快照 <sha>`。']);
+textCheck('review.md 中斷後接續：三個時間點、不用 SKILL.md 與 implement.md 以 git status 對照紀錄的判斷、只重派、不走 implement.md 未 commit 檔案的接續規則', parallelSec,
+  ['依任務檔紀錄的順序看三個時間點；不用 SKILL.md「接續」與 `implement.md`「接續」以 `git status` 對照紀錄的判斷', '某個審查者在任務裡還沒有任何結論行 → 只重派它', '`implement.md`「核對」三件事', '不走 `implement.md`「接續」以未 commit 檔案判斷的規則'],
+  ['不看 `git status`', '為空 → 修正還沒開始，重新派修正']);
+textCheck('review.md 中斷後接續時間點 2：不先用 git 判斷、直接核對、快照 diff 為空且無新未追蹤檔不計失敗、範圍含未追蹤檔', parallelSec,
+  ['最新一行 `[紀錄] 修正前快照 <sha>` 列的這批意見裡，有還沒對應 `[紀錄] 已修正` 行的', '不先用 git 判斷修正開始了沒，直接對這些意見做', '跑意見的重現指令與所屬步驟的驗證，通過就記已修正行；不通過就照「沒過的處理」派修正', '快照 diff 為空、而且沒有快照紀錄行沒列到的未追蹤檔時，修正其實還沒開始，這次不計入失敗次數', '範圍核對看 `git -C <worktree 絕對路徑> diff --name-only <快照 sha>` 的檔案，加上 `git -C <worktree 絕對路徑> status --porcelain --untracked-files=all` 裡快照紀錄行沒列到的未追蹤檔']);
+textCheck('review.md 中斷後接續時間點 3：先確認整批已修正、依重審紀錄行判斷', parallelSec,
+  ['先確認快照紀錄行列的每條意見都有對應的 `[紀錄] 已修正` 行，缺的回到第 2 點處理剩下的', '`[紀錄] 不重審：只動測試檔` → 主流程重跑受影響的驗證，記 `[證據 標準N]`', '`[紀錄] 重審：…` → 這行之後哪個審查者還沒有新的結論行，就只重派它的重審', '兩種都還沒記 → 現在依修正動到的檔案']);
+textCheck('review.md 重審紀錄行與另一邊意見未修掉記成自己的意見行', parallelSec,
+  ['`[紀錄] 重審：verifier、reviewer`（中風險 `[紀錄] 重審：reviewer`），或 `[紀錄] 不重審：只動測試檔`', '主流程把它記成這位審查者自己的意見行 `[審查 <這位審查者>] [<原等級>] <意見摘要>（原由 <另一位> 提出）→ 要修`']);
+textCheck('SKILL.md 接續：待審查且有修正前快照時照 review.md 判斷', (skillText.split(/^## 接續$/m)[1] || '').split(/^## /m)[0],
+  ['**狀態「待審查」且任務檔有 `[紀錄] 修正前快照` 行**：照 `references/review.md`「中斷後接續」判斷，不用這裡以 `git status` 對照紀錄的規則']);
 const vReTpl = (reviewText.split(/^## 變更（重審 verifier）$/m)[1] || '').split('```')[0];
 textCheck('review.md 重審 verifier prompt：快照 diff、只重跑由主流程依對應標準與重現輸入決定、意見標來源、附未追蹤檔', vReTpl,
   ['只看這次修正：git -C <專案路徑> diff <快照 sha>', '只重跑：<主流程決定：意見有重現指令或輸入的逐條列出，再加上這批修正動到的檔案所屬步驟在實作步驟表「對應標準」欄的標準編號>', '### 上一輪要修的意見', '每條開頭註明來源：[verifier] 或 [reviewer]', '### 這次修正動到的未追蹤檔']);
@@ -210,6 +220,8 @@ textCheck('review.md 不再寫 verifier 在 reviewer 之前', reviewText, ['## �
 const reviewerText = fs.readFileSync(path.join(PLUGIN, 'agents', 'reviewer.md'), 'utf8');
 const reMode = (reviewerText.split(/^## 重審模式$/m)[1] || '').split(/^## /m)[0];
 check('reviewer 有重審模式：只查上一輪意見與新 blocker／major，新 minor 不觸發下一輪，輸出有上一輪意見行', reMode.includes('逐條確認「上一輪要修的意見」是否真的修掉') && reMode.includes('有沒有引入新的 blocker 或 major') && reMode.includes('（重審，不觸發下一輪）') && /^上一輪意見：.*已修掉／未修掉/m.test(reviewerText));
+textCheck('reviewer 上一輪意見含另一位審查者並標來源', reviewerText,
+  ['包含另一位審查者（[verifier]）的意見，每條標來源', '上一輪意見：<重審時每條寫 [verifier|reviewer] 已修掉／未修掉']);
 const minorRow = (reviewText.match(/^\| minor \|.*$/m) || [''])[0];
 check('分級表 minor 列：verifier／reviewer 預設記下列進交付回報、與 blocker／major 同一批修、plan-critic 照舊', minorRow.includes('verifier／reviewer 的 minor **預設記下**') && minorRow.includes('列進交付回報') && minorRow.includes('跟要修的 blocker／major 同一批修，不單獨為 minor 開一輪') && minorRow.includes('重審（第 2 輪起）回來的 minor 一律記下') && minorRow.includes('plan-critic 的 minor 照舊可直接改進計畫') && !/minor 可修可記/.test(reviewText));
 check('SKILL.md 交付回報逐條列出未修的 minor', /\*\*交付回報\*\*（階段 8）：.*記下未修的 minor 審查意見逐條一行/.test(skillText));
@@ -218,9 +230,15 @@ const stage7 = (skillText.split(/^## 階段 7：審查$/m)[1] || '').split(/^## 
 check('SKILL.md、implement.md、workflow-design.md 沒有未分級的舊重審說法，階段 7 與 implement.md 指向「重審條件」', [skillText, implRef, designText].every((t) => !['minor 可修可記', '修完只重審改過的部分', '只重審有改的部分', 'reviewer 的意見就重送 reviewer 只看改過的部分'].some((s) => t.includes(s))) && stage7.includes('`references/review.md`「重審條件」') && fixSec.includes('`review.md`「重審條件」'));
 textCheck('implement.md「審查後的修正」：兩邊意見合併去重一起派、修正行兩邊各記一行、每批第一次派前拍快照、重派附試過的改法、兩邊一起重審', fixSec,
   ['兩邊意見合併去重後一起派', '同一處問題只派一次', '修正行兩邊各記一行（`[紀錄] 已修正 verifier <等級>：…` 與 `[紀錄] 已修正 reviewer <等級>：…`）',
-    '幾條意見改同一批檔案**可以併成一次派工', '每一批修正在第一次派修正 implementer 前拍一次快照，記 `[紀錄] 修正前快照 <sha>`，同批其他派工不再拍', '`review.md`「修正前快照」',
+    '幾條意見改同一批檔案**可以併成一次派工', '每一批修正在第一次派修正 implementer 前拍一次快照，記 `[紀錄] 修正前快照 <sha>：這批要修 …；未追蹤：…`，同批其他派工不再拍', '`review.md`「修正前快照」',
+    '範圍不看第 1 件的 `git -C <worktree> status --porcelain`', '改看 `git -C <worktree> diff --name-only <快照 sha>` 的檔案加上快照紀錄行沒列到的未追蹤檔，都要在意見指到的檔案內',
     '照「沒過的處理」第 1 列在 `## 上一次的結果` 附「試過的改法」，不附推理', '高風險兩邊一起重審（照 `review.md`「高風險：平行派 verifier 與 reviewer」），中風險重送 reviewer', '只動測試檔不重審，主流程重跑驗證記 `[證據 標準N]`'],
   ['verifier 的意見重送 verifier，reviewer 的意見用重審模板重送 reviewer']);
+textCheck('review.md 修正動到哪些檔案：也看 implementer 回報的「改了什麼」，接續時快照列過的非測試未追蹤檔一律當成動到測試以外的檔案', parallelSec,
+  ['動到哪些檔案照下面「修正動到哪些檔案」判斷', '也看修正 implementer 回報的「改了什麼」（主流程自己修時就是自己改的檔案）', '快照不含未追蹤檔，快照紀錄行列過的未追蹤檔被改到時快照 diff 看不到', '快照紀錄行列過的未追蹤檔裡只要有測試以外的檔案，就一律當成動到測試以外的檔案（要重審）', '範圍核對也把它們當成可能被改過，逐一看內容是否只動到意見指到的地方', '快照紀錄行列過的未追蹤檔照「修正動到哪些檔案」的接續規則處理', '兩種都還沒記 → 現在依修正動到的檔案（照「修正動到哪些檔案」的接續規則'],
+  ['工作目錄']);
+textCheck('implement.md「審查後的修正」核對範圍也看 implementer 回報的「改了什麼」', fixSec,
+  ['也看 implementer 回報的「改了什麼」，快照紀錄行列過的未追蹤檔被改到時快照 diff 看不到（照 `review.md`「修正動到哪些檔案」）']);
 textCheck('implement.md「接續」：審查後的修正中斷照 review.md 三個時間點判斷', implResume,
   ['中斷在審查後的修正（階段 7 回來）→ 照 `review.md`「高風險：平行派 verifier 與 reviewer」的「中斷後接續」三個時間點判斷，不用這一節以未 commit 檔案判斷的規則']);
 const reviewerTpl = (reviewText.split(/^## 呼叫 reviewer/m)[1] || '').split('```')[1] || '';
@@ -232,7 +250,7 @@ check('verifier 有重審模式：只重跑觸發、只跑指定項目、不重�
 textCheck('verifier 重審模式：沒有重現輸入的意見重跑「只重跑：」列的標準、上一輪意見含另一位審查者並標來源、看快照 diff', vReMode,
   ['沒有重現指令或輸入的', '以重跑「只重跑：」列的標準確認', '包含另一位審查者（[reviewer]）的意見，每條標來源', 'diff <快照 sha>']);
 textCheck('SKILL.md 階段 7：高風險同一則訊息平行派、兩邊一起重審、修正輪數最多兩輪、修正前快照', stage7,
-  ['同一則訊息平行派 `doit:verifier` 與 `doit:reviewer`', '兩邊都回來才處理結果', '合併去重一起修', '兩邊一起重審', '修正輪數最多兩輪（一輪＝一批修正加隨後的重審，另一邊觸發的重審不另算）', '修正前快照'],
+  ['同一則訊息平行派 `doit:verifier` 與 `doit:reviewer`', '兩邊都回來才處理結果', '合併去重一起修', '兩邊一起重審', '修正輪數最多兩輪（一輪＝一批修正加隨後的重審，另一邊觸發的重審不另算）', '修正前快照', '另外加上 `review.md` reviewer 模板裡「高風險才加」的平行提示行'],
   ['verifier 過了才呼叫 reviewer', '先 `doit:verifier` 再 `doit:reviewer`']);
 textCheck('SKILL.md v0.2 範圍：verifier 與 reviewer 平行派', skillText, ['`doit:verifier`（實跑）與 `doit:reviewer` 平行派']);
 textCheck('tiering.md 關卡表高風險審查是平行', fs.readFileSync(path.join(PLUGIN, 'skills', 'go', 'references', 'tiering.md'), 'utf8'),
