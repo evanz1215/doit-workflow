@@ -46,5 +46,5 @@
 | 批准 | 必須（v0.3 無人看管模式才可免） | 必須 | 必須（請求附 plan-critic 結論） |
 | 實作 | 主 context，可不做檢查點 | 同高（設定 `implementer=high` 時改由主 context 實作，每步檢查點 commit） | 每步派 fresh implementer，主 context 核對後做檢查點 commit（`commit=off` 時不做），每步回報 |
 | 驗證 | 相關測試 | 相關測試 + UI 實測 | 全部測試 + UI 實測 |
-| 審查 | 無 | reviewer | verifier（實跑）→ reviewer |
+| 審查 | 無 | reviewer | verifier（實跑）＋ reviewer，平行 |
 | 檢討 | 有錯誤時 | 必做 | 必做 |

@@ -178,7 +178,7 @@ const parallelSec = (reviewText.split(/^## 高風險：平行派 verifier 與 re
 textCheck('review.md：verifier「通過但有 major」併進平行節的統一重審規則，不留專門規則', parallelSec,
   ['verifier 結論「通過」但有要修的 major 也一樣', '修正動到測試以外的檔案就**兩邊一起重審**', '只動測試檔就不重審，由主流程重跑受影響的驗證並記 `[證據 標準N]`']);
 check('review.md 不再有 verifier 通過但有 major 的專門規則', !reviewText.includes('**結論「通過」但有要修的 major**') && !reviewText.includes('重送 verifier'));
-check('SKILL.md 階段 7 提到通過但有 major 的重送', /結論「通過」但有要修的 major/.test(skillText));
+check('SKILL.md 不再有 verifier 通過但有 major 的串行重送規則，改指向 review.md 平行節', !skillText.includes('結論「通過」但有要修的 major') && skillText.includes('`references/review.md`「高風險：平行派 verifier 與 reviewer」'));
 check('verifier 與 reviewer 的 prompt 模板都有「已定的決定」', (reviewText.match(/^## 已定的決定$/gm) || []).length === 2);
 check('implementer 的 prompt 模板有「已定的決定」', /^## 已定的決定$/m.test(implRef));
 for (const agent of ['verifier', 'reviewer', 'implementer']) {
@@ -219,6 +219,21 @@ check('SKILL.md、implement.md、workflow-design.md 沒有未分級的舊重審�
 const verifierText = fs.readFileSync(path.join(PLUGIN, 'agents', 'verifier.md'), 'utf8');
 const vReMode = (verifierText.split(/^## 重審模式$/m)[1] || '').split(/^## /m)[0];
 check('verifier 有重審模式：只重跑觸發、只跑指定項目、不重跑全部基準、邊界只對修正行為、新 minor 不觸發下一輪，輸出有上一輪意見行', ['只重跑', '沒指定的標準不重跑', '不重跑全部基準檢查', '邊界輸入只對這次修正改到的行為試', '（重審，不觸發下一輪）'].every((s) => vReMode.includes(s)) && /^上一輪意見：.*已修掉／未修掉/m.test(verifierText));
+textCheck('verifier 重審模式：沒有重現輸入的意見重跑「只重跑：」列的標準、上一輪意見含另一位審查者並標來源、看快照 diff', vReMode,
+  ['沒有重現指令或輸入的', '以重跑「只重跑：」列的標準確認', '包含另一位審查者（[reviewer]）的意見，每條標來源', 'diff <快照 sha>']);
+textCheck('SKILL.md 階段 7：高風險同一則訊息平行派、兩邊一起重審、修正輪數最多兩輪、修正前快照', stage7,
+  ['同一則訊息平行派 `doit:verifier` 與 `doit:reviewer`', '兩邊都回來才處理結果', '合併去重一起修', '兩邊一起重審', '修正輪數最多兩輪（一輪＝一批修正加隨後的重審，另一邊觸發的重審不另算）', '修正前快照'],
+  ['verifier 過了才呼叫 reviewer', '先 `doit:verifier` 再 `doit:reviewer`']);
+textCheck('SKILL.md v0.2 範圍：verifier 與 reviewer 平行派', skillText, ['`doit:verifier`（實跑）與 `doit:reviewer` 平行派']);
+textCheck('tiering.md 關卡表高風險審查是平行', fs.readFileSync(path.join(PLUGIN, 'skills', 'go', 'references', 'tiering.md'), 'utf8'),
+  ['| 審查 | 無 | reviewer | verifier（實跑）＋ reviewer，平行 |']);
+textCheck('reviewer：與 verifier 平行時以讀 diff 為主、不跑整套測試或 build、只跑窄範圍指令', reviewerText,
+  ['prompt 註明與 verifier 平行時，以讀 diff 為主，不跑整套測試或 build', '必要時只跑窄範圍指令']);
+textCheck('verifier description 寫與 reviewer 平行', verifierText, ['（與 reviewer 平行）']);
+const walkMd = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walkMd(path.join(d, e.name)) : e.name.endsWith('.md') ? [path.join(d, e.name)] : []);
+const serialHits = walkMd(PLUGIN).flatMap((f) => ['在 reviewer 之前', '先 `doit:verifier` 再 `doit:reviewer`', 'verifier（實跑）→ reviewer', '才呼叫 reviewer']
+  .filter((s) => fs.readFileSync(f, 'utf8').includes(s)).map((s) => `${path.relative(PLUGIN, f)}：${s}`));
+check('doit/ 下所有 .md 都沒有 verifier 先於 reviewer 的串行說法', serialHits.length === 0, serialHits.join(', '));
 const pcReMode = (fs.readFileSync(path.join(PLUGIN, 'agents', 'plan-critic.md'), 'utf8').split(/^## 重審模式$/m)[1] || '').split(/^## /m)[0];
 check('plan-critic 有重審模式：這是第二輪觸發、只審修改節與牽動的需求覆蓋和步驟依賴、新 minor 不觸發下一輪', ['這是第二輪', '列出的修改節', '這些修改牽動的需求覆蓋與步驟依賴', '（重審，不觸發下一輪）'].every((s) => pcReMode.includes(s)));
 check('implementer 一次派工最多 2 次驗證，implement.md 計數寫 3 次 × 至多 2 次', implText.includes('一次派工最多跑 2 次驗證') && implText.includes('第 2 次驗證仍不過') && !implText.includes('最多試 3 次') && !implText.includes('試了 3 次') && implRef.includes('主流程累計 3 次 × 每次 implementer 至多 2 次執行'));
@@ -226,7 +241,6 @@ check('implementer 一次派工最多 2 次驗證，implement.md 計數寫 3 次
 console.log('\n[10] --help 與規則文字：改狀態會清空下一步');
 check('--help 說明改狀態會清空下一步', /下一步會被清空/.test(help.out));
 // 規則文字：每個 `--set 狀態=` 範例或訊息同一行都要帶 `下一步=`（--close 不在此列）
-const walkMd = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walkMd(path.join(d, e.name)) : e.name.endsWith('.md') ? [path.join(d, e.name)] : []);
 const statusFiles = [...walkMd(PLUGIN), ...fs.readdirSync(HOOKS).filter((f) => f.endsWith('.js')).map((f) => path.join(HOOKS, f))];
 const missingNext = statusFiles.flatMap((f) => fs.readFileSync(f, 'utf8').split(/\r?\n/).map((l, i) => [l, i])
   .filter(([l]) => (l.match(/--set "?狀態=/g) || []).length > (l.match(/下一步=/g) || []).length)
