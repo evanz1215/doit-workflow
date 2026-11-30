@@ -465,8 +465,16 @@ function timingCmd(root, all) {
     for (const [k, v] of t.stages) sum.set(k, (sum.get(k) || 0) + v);
   }
   if (!n) { process.stdout.write('沒有帶時間戳的任務檔\n'); return; }
-  const ranked = [...sum].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${fmtDur(v)}（${Math.round((v / total) * 100)}%）`).join(' | ');
+  const sorted = [...sum].sort((a, b) => b[1] - a[1]);
+  const agentStages = sorted.filter(([k]) => !WAIT_STATUSES.includes(k));
+  const waitStages = sorted.filter(([k, v]) => WAIT_STATUSES.includes(k) && v > 0);
+  // 分母用 agent 階段加總，等使用者的時間不稀釋 agent 各階段的比例
+  const agentSum = agentStages.reduce((s, [, v]) => s + v, 0);
+  const ranked = agentSum > 0
+    ? agentStages.map(([k, v]) => `${k} ${fmtDur(v)}（${Math.round((v / agentSum) * 100)}%）`).join(' | ')
+    : '（無 agent 時間）';
   process.stdout.write(`\n合計 ${n} 個任務：總 ${fmtDur(total)}（agent ${fmtDur(total - wait)}、等使用者 ${fmtDur(wait)}）\n  各階段由多到少：${ranked}\n`);
+  if (waitStages.length) process.stdout.write(`  等使用者：${waitStages.map(([k, v]) => `${k} ${fmtDur(v)}`).join(' | ')}\n`);
 }
 
 // plugin 內可以用 --ref 印出的檔案：skills/go/references/*.md（名稱＝檔名去掉 .md）與 skills/<名稱>/SKILL.md。
