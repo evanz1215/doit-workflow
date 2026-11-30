@@ -90,7 +90,7 @@ prompt 只包含以下內容，**不包含實作過程、不包含任務檔裡�
 
 結果處理：
 
-- 寫進任務檔：`[審查 verifier @<目前 HEAD 短 sha>] 結論：通過 | 未通過`，再逐條 `[審查 verifier] [blocker|major|minor] <意見> → <處理>`。verifier 標「無法驗證（UI）」的標準，確認任務檔已有主流程記的瀏覽器證據（見 `ui-verify.md`）；沒有就先補。
+- 寫進任務檔：`[審查 verifier @<目前 HEAD 短 sha>] 結論：通過 | 未通過`，再逐條 `[審查 verifier] [blocker|major|minor] <意見> → <處理：要修 | 不採納：理由 | 記下>`。修正紀錄格式：意見行照舊記當下的處理；每條 blocker／major 修完各記一行 `[紀錄] 已修正 verifier <blocker|major>：<意見摘要> → <怎麼改>`，一條一行，不能一行帶過多條；blocker 不能不採納。verifier 標「無法驗證（UI）」的標準，確認任務檔已有主流程記的瀏覽器證據（見 `ui-verify.md`）；沒有就先補。
 - 未通過或有 blocker：回階段 5 對應步驟修（高風險由新的 implementer 修，見 `implement.md`「審查後的修正」），修完依「重審條件」重送 verifier，prompt 寫「只重跑以下標準：<編號>」。最多兩輪。
 - **結論「通過」但有要修的 major**：看修正動到什麼。
   - 動到測試以外的檔案：修完**重送 verifier**（新的前景呼叫），prompt 寫「只重跑：<那條意見的重現指令或輸入>，以及標準 <受影響的編號>」，計入兩輪上限。理由：verifier 的價值在實跑，修正本身是一次新的行為改變，只讓 reviewer 讀 diff 等於沒人跑過它。
@@ -135,7 +135,7 @@ prompt 只包含以下內容，**不包含實作過程、不包含你的推理**
 
 reviewer 回傳的每條意見分 blocker / major / minor。
 
-- 寫進任務檔：先一行 `[審查 reviewer @<目前 HEAD 短 sha>] 結論：可合併 | 需修正`，再逐條 `[審查 reviewer] [blocker|major|minor] <意見> → <處理：已修正：怎麼改 | 不採納：理由 | 記下>`。
+- 寫進任務檔：先一行 `[審查 reviewer @<目前 HEAD 短 sha>] 結論：可合併 | 需修正`，再逐條 `[審查 reviewer] [blocker|major|minor] <意見> → <處理：要修 | 不採納：理由 | 記下>`。修正紀錄格式：意見行照舊記當下的處理；每條 blocker／major 修完各記一行 `[紀錄] 已修正 reviewer <blocker|major>：<意見摘要> → <怎麼改>`，一條一行，不能一行帶過多條；blocker 不能不採納。
 - **blocker 必須修；major 預設要修**，不採納時照「意見分級怎麼處理」寫理由並列進交付回報。要修的回階段 5 對應的步驟（實作時有派 implementer 的任務派新的 implementer，見 `implement.md`「審查後的修正」；其餘主流程自己改），修完重跑該步驗證。符合「重審條件」才重審 reviewer，用下面的重審模板，**只重審改過的部分**。
 - **審查後的修正不做 wip commit**，留在 worktree 等交付 commit 一起進去。
 - 最多兩輪。兩輪後仍有未處理的 blocker 或 major，`--set 狀態=待使用者 --set "下一步=使用者決定如何處理審查意見"` 停下，把未解決意見列給使用者。
@@ -165,10 +165,10 @@ reviewer 回傳的每條意見分 blocker / major / minor。
 |---|---|---|
 | 1 | 每條驗收標準都有 `[證據 標準N]` | 對照計畫的驗收標準表逐條數 |
 | 2 | 基準檢查沒有新失敗 | 重跑 `## 基準檢查` 列的指令，比對結果 |
-| 3 | 審查沒有未處理的 blocker 或 major：blocker 都已修；major 不是已修就是記了不採納理由（低風險無此項；中風險看 reviewer；高風險 verifier 與 reviewer 兩者都要） | 看最後一組 `[審查 reviewer]`（高風險加 `[審查 verifier]`）行，每條 blocker／major 後面都有「→ 已修正」或「→ 不採納：理由」 |
+| 3 | 審查沒有未處理的 blocker 或 major：blocker 都已修；major 不是已修就是記了不採納理由（低風險無此項；中風險看 reviewer；高風險 verifier 與 reviewer 兩者都要） | `log.js` 設成完成時自動檢查（缺審查結論、待處理的 blocker／major 沒有對應修正行、blocker 標不採納、major 不採納沒理由、結論需修正卻沒有已處理意見都會被拒），被拒時照訊息補齊 |
 | 4 | 任務的 worktree 沒有計畫沒提到的檔案變更 | `git -C <worktree 絕對路徑> status --porcelain` 與 `git -C <worktree 絕對路徑> diff --stat <起始SHA>` 逐檔對照實作步驟表 |
 
-門檻過了：`--set 狀態=完成 --set "下一步=無（已完成）"` → 依設定交付（見 SKILL.md 階段 8）→ `pr=on` 才從 worktree push（`git -C <worktree 絕對路徑> push …`）並開 PR，否則回報分支名。
+門檻過了：`--set 狀態=完成 --set "下一步=無（已完成）"` → 依設定交付（見 SKILL.md 階段 8）→ `pr=on` 才從 worktree push（`git -C <worktree 絕對路徑> push …`）並開 PR，否則回報分支名。log.js 會檢查計畫版本 ≥ 1、至少一條 `[證據 標準N]` 與上述審查條件，被拒時 exit 1、這次帶的紀錄行不寫入，照訊息補齊；沒有跳過旗標，不要手改任務檔繞過（真要跳過是使用者的決定）。
 
 - `commit=on`：交付 commit 做在 worktree，`git -C <worktree 絕對路徑> commit …`（有未 commit 變更就含進去；沒有就 `--allow-empty`；不改寫既有 wip）。交付卡片的「需要使用者接手」附在主目錄執行的 `git merge <分支>`，以及 `git worktree remove <worktree 路徑>`（裝過依賴或有未追蹤檔時要加 `--force`）。doit 不自動刪 worktree。
 - `commit=off`：不 commit，成果只存在 worktree 且未 commit。卡片列 worktree 絕對路徑、變更的檔案（`git -C <worktree 絕對路徑> status --porcelain`）、建議的 commit 訊息，並寫明「移除 worktree 前要先在 worktree 裡 commit，否則成果會消失」；不附 merge 與 remove 指令。

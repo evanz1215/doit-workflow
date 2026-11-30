@@ -670,7 +670,18 @@ const designLegacy = designText.split(/^## 0\. /m)[0].split(/\r?\n/).concat((des
   .filter((l) => /ACTIVE|開分支/.test(l) && !/實作現況|第 0 節/.test(l));
 check('workflow-design 第 0 節以外提到 ACTIVE 或開分支的行都註明實作現況或指向第 0 節（Hooks 表由表後一句註明）',
   designLegacy.every((l) => l.startsWith('| `')) && designText.includes('表中的「ACTIVE 任務」在實作現況是「這個 session 自己的任務」'), JSON.stringify(designLegacy));
-check('plugin.json 版號是 0.2.24', JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version === '0.2.24');
+check('plugin.json 版號是 0.2.25', JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version === '0.2.25');
+textCheck('review.md：verifier 與 reviewer 寫明修正行格式，門檻第 3 列與設完成處指向 log.js 檢查', reviewText,
+  ['`[紀錄] 已修正 verifier <blocker|major>：<意見摘要> → <怎麼改>`', '`[紀錄] 已修正 reviewer <blocker|major>：<意見摘要> → <怎麼改>`', '一條一行，不能一行帶過多條；blocker 不能不採納',
+    '| `log.js` 設成完成時自動檢查（缺審查結論、待處理的 blocker／major 沒有對應修正行', '被拒時照訊息補齊 |',
+    'log.js 會檢查計畫版本 ≥ 1、至少一條 `[證據 標準N]`', '被拒時 exit 1、這次帶的紀錄行不寫入', '沒有跳過旗標，不要手改任務檔繞過'],
+  ['每條 blocker／major 後面都有「→ 已修正」', '處理：已修正：怎麼改']);
+textCheck('go 階段 7 寫修正行格式、階段 8 寫 log.js 檢查被拒照訊息補齊', st7 + stage8,
+  ['每條 blocker／major 修完各記一行 `[紀錄] 已修正 <審查者> <等級>：<意見摘要> → <怎麼改>`', 'log.js 會檢查門檻的機械部分，被拒時照訊息補齊，不要手改任務檔繞過']);
+textCheck('implement.md「審查後的修正」：記修正行、只追加，不再改意見行', namedSec(implRef, '審查後的修正'),
+  ['記一行 `[紀錄] 已修正 <審查者> <等級>：<意見摘要> → <怎麼改>`（紀錄只能追加，不改原本的意見行）'], ['那條意見的紀錄行寫']);
+textCheck('status：--timing --all 回報合計、各階段由多到少、等使用者三行，百分比只算 agent', statusText,
+  ['「合計」「各階段由多到少」「等使用者」三行（沒有等待時沒有第三行）', '百分比只算 agent 時間'], ['兩行。']);
 textCheck('go 階段 2：「先 commit 再開始」先確認 worktree 乾淨且沒有自己的 commit，再 reset --hard、更新起始SHA、重跑基準；不用 merge', st2,
   ['**確認從起始SHA 做**', '`[紀錄] 使用者確認從起始SHA 做，不含主目錄未 commit 的變更`', '**先 commit 再開始**', '`git -C <worktree 絕對路徑> status --porcelain` 與 `git -C <worktree 絕對路徑> log --oneline <起始SHA>..HEAD` 都沒有輸出', '有輸出就不要 reset，列出差異問使用者', '`git -C <worktree 絕對路徑> reset --hard <base 分支>`', '不要用 `git merge`', '--set 起始SHA=<git rev-parse <base 分支> 的完整 sha>', '重跑基準檢查，重看影響範圍裡被那次 commit 改到的檔案']);
 check('go 階段 2：確認乾淨寫在 reset --hard 之前', st2.indexOf('都沒有輸出') >= 0 && st2.indexOf('都沒有輸出') < st2.indexOf('reset --hard <base 分支>`。'));
