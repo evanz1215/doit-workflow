@@ -256,6 +256,12 @@ textCheck('階段 0：安裝依賴用不改 lock 檔的指令；缺本機設定�
   ['依 lock 檔判斷安裝指令，用不改 lock 檔的指令', '`npm ci`', '`cd <worktree 絕對路徑> && <安裝指令>`', '記下來源', '`--set 狀態=待使用者 --set "下一步=使用者決定要不要從主目錄複製本機設定檔"`', '不要自己複製']);
 textCheck('階段 0：基準產物被 guard-dirty 擋下時不記錯誤、不刪檔、列給使用者', st0,
   ['**基準產物**', 'guard-dirty 會擋下', '不記 `[錯誤]`、不刪檔', '列給使用者決定加進 `.gitignore` 或 `.git/info/exclude`'], ['處理乾淨再建任務']);
+textCheck('階段 6 差分驗證：最後一步核對已跑完整基準且之後沒改檔就引用結果記 [證據 基準]，看有沒有改檔不看 HEAD，沒涵蓋的標準仍補跑', st6,
+  ['最後一步核對時主 context 已跑過基準檢查的完整指令，且之後只做了紀錄與 wip commit、沒有再改任何檔案，就直接引用那次結果記 `[證據 基準]`', '寫明是步驟 N 核對時跑的', '判斷依據是之後有沒有改檔，不是 HEAD 有沒有變', '步驟驗證沒涵蓋的驗收標準仍要補跑']);
+textCheck('implement.md「沒過的處理」：上一次的結果含試過的改法（diff 事實＋失敗關鍵行、不寫理由），仍不附推理，要求換改法否則受阻', namedSec(implRef, '沒過的處理'),
+  ['「試過的改法」：這一步前面每次派工各一行，寫改了哪些檔案的什麼（從 diff 看得到的事實）與那次失敗輸出的關鍵行，不寫為什麼這樣改', '不附上一個 implementer 的推理', '要求新的 implementer 換一個改法，想不到別的改法就回報受阻']);
+textCheck('implementer：重派時收到試過的改法，不重複同一個改法，想不到別的就回報受阻', implText,
+  ['以及「試過的改法」：前面每次派工各一行', '不附理由與推理', '收到「試過的改法」時，不要重複同一個改法，換一個改法；想不到別的改法就回報「受阻」'], ['上一次的失敗摘要']);
 textCheck('階段 1、6、7：讀與跑都在 worktree，審查的專案路徑填 worktree', st1 + st6 + st7,
   ['讀的是 worktree 裡的程式碼（與起始SHA 相同）', '在 worktree 裡跑計畫列的所有測試與指令（`cd <worktree 絕對路徑> && <指令>`）', '專案路徑填 worktree 絕對路徑', '`git -C <專案路徑> diff <起始SHA>`']);
 textCheck('階段 4、5：批准後下一步是做步驟 1；沒有 worktree 才開分支，有 worktree 先改實作中；wip commit 帶 -C，implementer 的專案路徑是 worktree', st4 + st5,
@@ -340,7 +346,7 @@ const designLegacy = designText.split(/^## 0\. /m)[0].split(/\r?\n/).concat((des
   .filter((l) => /ACTIVE|開分支/.test(l) && !/實作現況|第 0 節/.test(l));
 check('workflow-design 第 0 節以外提到 ACTIVE 或開分支的行都註明實作現況或指向第 0 節（Hooks 表由表後一句註明）',
   designLegacy.every((l) => l.startsWith('| `')) && designText.includes('表中的「ACTIVE 任務」在實作現況是「這個 session 自己的任務」'), JSON.stringify(designLegacy));
-check('plugin.json 版號是 0.2.26', JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version === '0.2.26');
+check('plugin.json 版號是 0.2.27', JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version === '0.2.27');
 textCheck('review.md：verifier 與 reviewer 寫明修正行格式，門檻第 3 列與設完成處指向 log.js 檢查', reviewText,
   ['`[紀錄] 已修正 verifier <blocker|major>：<意見摘要> → <怎麼改>`', '`[紀錄] 已修正 reviewer <blocker|major>：<意見摘要> → <怎麼改>`', '一條一行，不能一行帶過多條；blocker 不能不採納',
     '| `log.js` 設成完成時自動檢查（缺審查結論、待處理的 blocker／major 沒有對應修正行', '被拒時照訊息補齊 |',
