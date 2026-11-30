@@ -118,6 +118,8 @@ check('SKILL.md 不再說高風險關卡尚未實作', !/高風險專屬關卡�
 for (const ref of ['tiering', 'plan-format', 'implement', 'review', 'retro', 'ui-verify']) {
   check(`references/${ref}.md 存在且 SKILL.md 有引用`, fs.existsSync(path.join(PLUGIN, 'skills', 'go', 'references', `${ref}.md`)) && skillText.includes(`references/${ref}.md`));
 }
+textCheck('tiering.md 中風險只數會影響執行行為的檔案，純文件與測試不計入，低風險附改碼＋補測試＋README 的例子', fs.readFileSync(path.join(PLUGIN, 'skills', 'go', 'references', 'tiering.md'), 'utf8'),
+  ['改動兩個以上**會影響執行行為的檔案**', '會被程式或 agent 解析執行的 skill／agent／hook／prompt', '純文件（README、說明文字、註解）與只新增或修改測試的檔案不計入檔案數', '改 1 個沒有其他呼叫者的程式碼檔＋補測試＋更新 README → 低'], ['改動跨兩個以上檔案', '- 單檔、']);
 check('plan-format 步驟表有「依賴」欄，寫明同批條件與舊任務一律依序', planFmt.includes('| 步 | 做什麼 | 改哪些檔案 | 依賴 | 這一步的驗證 | 對應標準 |') && /^- \*\*依賴\*\*：/m.test(planFmt) && planFmt.includes('兩兩沒有交集') && planFmt.includes('沒有「依賴」欄（舊任務）時一律當成依序'));
 const implResume = (implRef.split(/^## 接續/m)[1] || '').split(/^## /m)[0];
 check('implement.md 有「平行派工」一節：同一則訊息派、依編號核對、合併驗證、只 add 該步檔案、單獨重派、接續；不再寫「不平行」', /^## 平行派工$/m.test(implRef) && ['**同一則訊息**', '依步驟編號逐一', '平行批次合併驗證', '只 `git -C <worktree> add` 這一步清單內的檔案', '**單獨**重派'].every((s) => implRef.includes(s)) && implResume.includes('中斷在平行批次中') && !implRef.includes('不平行'));
