@@ -134,6 +134,7 @@ prompt 只包含以下內容，**不包含實作過程、不包含你的推理**
 專案路徑：<任務的 worktree 絕對路徑；沒有 worktree 的任務填主目錄>
 起始 SHA：<sha>
 分支：<分支名>
+<高風險才加這行：>（高風險：verifier 同時在 worktree 實跑；你與 verifier 平行，以讀 diff 為主，不跑整套測試或 build）
 
 ## 需求原文
 <逐字>

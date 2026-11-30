@@ -216,6 +216,16 @@ check('SKILL.md 交付回報逐條列出未修的 minor', /\*\*交付回報\*\*�
 const designText = fs.readFileSync(path.join(PLUGIN, '..', 'workflow-design.md'), 'utf8');
 const stage7 = (skillText.split(/^## 階段 7：審查$/m)[1] || '').split(/^## /m)[0];
 check('SKILL.md、implement.md、workflow-design.md 沒有未分級的舊重審說法，階段 7 與 implement.md 指向「重審條件」', [skillText, implRef, designText].every((t) => !['minor 可修可記', '修完只重審改過的部分', '只重審有改的部分', 'reviewer 的意見就重送 reviewer 只看改過的部分'].some((s) => t.includes(s))) && stage7.includes('`references/review.md`「重審條件」') && fixSec.includes('`review.md`「重審條件」'));
+textCheck('implement.md「審查後的修正」：兩邊意見合併去重一起派、修正行兩邊各記一行、每批第一次派前拍快照、重派附試過的改法、兩邊一起重審', fixSec,
+  ['兩邊意見合併去重後一起派', '同一處問題只派一次', '修正行兩邊各記一行（`[紀錄] 已修正 verifier <等級>：…` 與 `[紀錄] 已修正 reviewer <等級>：…`）',
+    '幾條意見改同一批檔案**可以併成一次派工', '每一批修正在第一次派修正 implementer 前拍一次快照，記 `[紀錄] 修正前快照 <sha>`，同批其他派工不再拍', '`review.md`「修正前快照」',
+    '照「沒過的處理」第 1 列在 `## 上一次的結果` 附「試過的改法」，不附推理', '高風險兩邊一起重審（照 `review.md`「高風險：平行派 verifier 與 reviewer」），中風險重送 reviewer', '只動測試檔不重審，主流程重跑驗證記 `[證據 標準N]`'],
+  ['verifier 的意見重送 verifier，reviewer 的意見用重審模板重送 reviewer']);
+textCheck('implement.md「接續」：審查後的修正中斷照 review.md 三個時間點判斷', implResume,
+  ['中斷在審查後的修正（階段 7 回來）→ 照 `review.md`「高風險：平行派 verifier 與 reviewer」的「中斷後接續」三個時間點判斷，不用這一節以未 commit 檔案判斷的規則']);
+const reviewerTpl = (reviewText.split(/^## 呼叫 reviewer/m)[1] || '').split('```')[1] || '';
+textCheck('review.md reviewer 模板有高風險與 verifier 平行的提示行（reviewer.md 平行規則的觸發來源）', reviewerTpl,
+  ['<高風險才加這行：>（高風險：verifier 同時在 worktree 實跑；你與 verifier 平行，以讀 diff 為主，不跑整套測試或 build）']);
 const verifierText = fs.readFileSync(path.join(PLUGIN, 'agents', 'verifier.md'), 'utf8');
 const vReMode = (verifierText.split(/^## 重審模式$/m)[1] || '').split(/^## /m)[0];
 check('verifier 有重審模式：只重跑觸發、只跑指定項目、不重跑全部基準、邊界只對修正行為、新 minor 不觸發下一輪，輸出有上一輪意見行', ['只重跑', '沒指定的標準不重跑', '不重跑全部基準檢查', '邊界輸入只對這次修正改到的行為試', '（重審，不觸發下一輪）'].every((s) => vReMode.includes(s)) && /^上一輪意見：.*已修掉／未修掉/m.test(verifierText));
@@ -375,7 +385,7 @@ const designLegacy = designText.split(/^## 0\. /m)[0].split(/\r?\n/).concat((des
   .filter((l) => /ACTIVE|開分支/.test(l) && !/實作現況|第 0 節/.test(l));
 check('workflow-design 第 0 節以外提到 ACTIVE 或開分支的行都註明實作現況或指向第 0 節（Hooks 表由表後一句註明）',
   designLegacy.every((l) => l.startsWith('| `')) && designText.includes('表中的「ACTIVE 任務」在實作現況是「這個 session 自己的任務」'), JSON.stringify(designLegacy));
-check('plugin.json 版號是 0.2.27', JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version === '0.2.27');
+check('plugin.json 版號是 0.2.28', JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version === '0.2.28');
 textCheck('review.md：verifier 與 reviewer 寫明修正行格式，門檻第 3 列與設完成處指向 log.js 檢查', reviewText,
   ['`[紀錄] 已修正 verifier <blocker|major>：<意見摘要> → <怎麼改>`', '`[紀錄] 已修正 reviewer <blocker|major>：<意見摘要> → <怎麼改>`', '一條一行，不能一行帶過多條；blocker 不能不採納',
     '| `log.js` 設成完成時自動檢查（缺審查結論、待處理的 blocker／major 沒有對應修正行', '被拒時照訊息補齊 |',
