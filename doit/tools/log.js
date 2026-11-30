@@ -538,10 +538,16 @@ function gateProblems(fields, body, tierChanged) {
   return out;
 }
 
+// 換行後的行不會經 stamp() 加時間戳，完成門檻看不到它們
+function checkLine(l) {
+  if (/[\r\n]/.test(l)) die('紀錄行不能含換行：一行紀錄只能是一行，多行請拆成多個參數');
+  if (!TAG_RE.test(l)) die(`紀錄行格式不符：${l}\n合法標籤見 --help`);
+}
+
 function reviewProblems(lines, who) {
   const concRe = new RegExp(`^\\[審查 ${who} @[^\\]]+\\].*?結論：(.*)$`);
   let last = -1, verdict = '';
-  lines.forEach((l, i) => { const m = l.match(concRe); if (m) { last = i; verdict = m[1].split(/[\s（）()，,。.]/)[0]; } });
+  lines.forEach((l, i) => { const m = l.match(concRe); if (m) { last = i; verdict = m[1].trimStart().split(/[\s（）()，,。.]/)[0]; } });
   if (last === -1) return [`缺 ${who} 的審查結論行 [審查 ${who} @<sha>] 結論：…；${FIX_BACK}`];
   const out = [];
   const pending = { blocker: 0, major: 0 }, fixes = { blocker: 0, major: 0 };
@@ -556,10 +562,11 @@ function reviewProblems(lines, who) {
     opinions++;
     const [, lv, text] = m;
     const rej = text.indexOf('→ 不採納');
+    const reason = rej === -1 ? null : text.slice(rej + 5).match(/^[：:](.*)$/);
     if (text.includes('→ 已修正')) handled++;
     else if (rej !== -1 && lv === 'blocker') out.push(`${who} 的 blocker 標了不採納（blocker 不能不採納）：${text}；${FIX_USER}`);
-    else if (rej !== -1 && text.startsWith('：', rej + 5) && text.slice(rej + 6).trim()) handled++;
-    else if (rej !== -1 && text.startsWith('：', rej + 5)) out.push(`${who} 的 major 標了不採納但沒寫理由：${text}；紀錄只能追加，回階段 7 修掉後重審，或 --set 狀態=待使用者 --set "下一步=…" 交使用者決定`);
+    else if (reason && reason[1].trim()) handled++;
+    else if (reason) out.push(`${who} 的 major 標了不採納但沒寫理由：${text}；紀錄只能追加，回階段 7 修掉後重審，或 --set 狀態=待使用者 --set "下一步=…" 交使用者決定`);
     else pending[lv]++;
   }
   for (const lv of ['blocker', 'major']) {
@@ -609,7 +616,7 @@ function main() {
     applySets(fields, args.sets);
     // 直接建成已結束的任務會繞過完成門檻
     if (lib.CLOSED_STATUSES.includes(fields['狀態'])) die(`--new 不能帶 --set 狀態=${fields['狀態']}：任務要走完流程，完成時過完成門檻`);
-    for (const l of args.lines) if (!TAG_RE.test(l)) die(`紀錄行格式不符：${l}`);
+    args.lines.forEach(checkLine);
 
     // 主目錄一次只能 checkout 一個分支：已有未結束、沒有 worktree 的任務就算被佔用
     const occupied = lib.listOpenTasks(root).filter((p) => !p.worktree).map((p) => p.name);
@@ -770,9 +777,7 @@ function main() {
   if (newStatus !== undefined && newStatus !== task.fields['狀態'] && !sets.has('下一步') &&
       ![lib.STATUS.DONE, lib.STATUS.ABORTED].includes(newStatus)) fields['下一步'] = '';
 
-  for (const l of args.lines) {
-    if (!TAG_RE.test(l)) die(`紀錄行格式不符：${l}\n合法標籤見 --help`);
-  }
+  args.lines.forEach(checkLine);
   const newLines = args.lines.map(stamp);
   for (const [k, v] of args.sets) {
     // 批准不自動留紀錄：階段 4 已要求 agent 手寫 [批准 vN] 「原話」，避免重複兩行

@@ -1533,6 +1533,15 @@ gate('標準 6：blocker「→ 要修」＋ blocker 修正行通過', [...PV, EV
 gate('標準 7：結論「需修正」而沒有 blocker／major 行被拒，交使用者', [...PV, EV, NF], [], null, false, ['需修正', '沒有任何 blocker／major', '--set 狀態=待使用者']);
 gate('標準 7：「第 2 輪結論：未通過（…）」而沒有 blocker／major 行被拒', [...PV, EV, '[審查 reviewer @abc1234] 第 2 輪結論：未通過（還有問題）'], [], null, false, ['「未通過」']);
 gate('標準 7：前一輪有待處理意見，最後一輪重審結論可合併且無 blocker／major 時通過', [...PV, EV, NF, MJ('a'), '[審查 reviewer @def5678] 結論：可合併（第 2 輪）'], [], null, true);
+gate('標準 7：「結論： 可合併」冒號後多空白仍通過', [...PV, EV, '[審查 reviewer @abc1234] 結論： 可合併'], [], null, true);
+// 標準 5：半形冒號
+gate('標準 5：major 標「→ 不採納: <理由>」（半形冒號）通過', [...PV, EV, NF, '[審查 reviewer] [major] 命名不清 → 不採納: 沿用既有命名'], [], null, true);
+gate('標準 5：major 標「→ 不採納:」（半形）冒號後空白被拒', [...PV, EV, NF, '[審查 reviewer] [major] 命名不清 → 不採納:  '], [], null, false, ['沒寫理由']);
+gate('標準 5：blocker 標「→ 不採納: x」（半形）被拒', [...PV, EV, NF, '[審查 reviewer] [blocker] a.js 會崩 → 不採納: x'], [], null, false, ['blocker 不能不採納']);
+// 標準 8：紀錄行夾換行時，換行後的行沒有時間戳、門檻看不到，一律拒絕
+gate('標準 8：--close 完成帶含換行的紀錄行被拒，任務檔不變', [...PV, EV, RV], [], ['--close', '完成', '[紀錄] x\n[審查 reviewer @b] 結論：需修正\n[審查 reviewer] [blocker] y → 不採納'], false, ['不能含換行', '拆成多個參數']);
+const gNl = runLog(['--new', 'nl', '[紀錄] a\r\n[完成] b'], ga, 'G');
+check('標準 8：--new 帶含換行的紀錄行被拒，不留任務檔', gNl.code === 1 && gNl.err.includes('不能含換行') && !fs.existsSync(tfile('nl', ga)), gNl.err);
 // 標準 8
 gate('標準 8：低風險、計畫版本 1、證據寫在同一次 --close 完成、沒有審查時通過', ['--set', '等級=低', ...PV], [], ['--close', '完成', EV], true);
 check('標準 8：同一次 --close 帶的證據行有寫入', /\] \[證據 標準1\] 測試通過\n/.test(gText()));
