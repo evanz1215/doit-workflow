@@ -876,6 +876,52 @@ const nE = runLog(['--new', 'e'], mt, 'E');
 check('有 session id 的 E 不被 nosession 任務擋，--set 作用在自己的任務', nE.code === 0 && ptrText('E') === tname('e') && runLog(['--set', '下一步=e1'], mt, 'E').code === 0 && field('e', '下一步') === 'e1' && field('c', '下一步') === '', nE.err);
 fs.rmSync(mt, { recursive: true, force: true });
 
+// session id 太長當檔名會寫不進去：超過 100 字元視為不合法
+const fz = mkRepo('doit-fail-');
+const nLong = runLog(['--new', 'longsid'], fz, 's'.repeat(300));
+check('session id 300 個字元 → --new 成功，指標落到 .doit/sessions/nosession', nLong.code === 0 && ptrText('nosession', fz) === tname('longsid') && fs.readdirSync(path.join(fz, STATE, 'sessions')).join(',') === 'nosession', nLong.err);
+check('session id 100 個字元仍是合法鍵', runLog(['--new', 'len100'], fz, 's'.repeat(100)).code === 0 && ptrText('s'.repeat(100), fz) === tname('len100'));
+// .doit/sessions/ 下不是一般檔案的項目被略過
+fs.mkdirSync(ptr('sub', fz));
+const dShow = runLog(['--show'], fz, 'X');
+check('sessions/ 下有子目錄：--show 正常顯示 nosession 的任務', dShow.code === 0 && dShow.out.includes(`檔案: .doit/tasks/${tname('longsid')}\n`), dShow.out + dShow.err);
+const dClaim = runLog(['--claim', tname('len100')], fz, 'X');
+check('sessions/ 下有子目錄：--claim 成功，子目錄不動', dClaim.code === 0 && ptrText('X', fz) === tname('len100') && fs.statSync(ptr('sub', fz)).isDirectory(), dClaim.out + dClaim.err);
+const dStart = run(path.join(HOOKS, 'session-start.js'), startEvent({ cwd: fz, session_id: 'Y' }), fz);
+check('sessions/ 下有子目錄：session-start 正常列出任務', dStart.code === 0 && ((dStart.json || { hookSpecificOutput: {} }).hookSpecificOutput.additionalContext || '').includes(tname('len100')), dStart.out + dStart.err);
+// 自己的指標路徑是目錄：--claim 乾淨失敗，原持有者的指標不動
+const dSub = runLog(['--claim', tname('len100')], fz, 'sub');
+check('自己的指標路徑是目錄：--claim exit 1、一行 log.js: 訊息、沒有 stack trace，X 的指標不變', dSub.code === 1 && dSub.err.startsWith('log.js: 寫不了指標：') && !dSub.err.includes('    at ') &&
+  ptrText('X', fz) === tname('len100') && fs.statSync(ptr('sub', fz)).isDirectory(), dSub.out + dSub.err);
+// 指標內容指向目錄（.）：當成沒有指到任務
+fs.writeFileSync(ptr('dotp', fz), '.\n');
+const pShow = runLog(['--show'], fz, 'dotp');
+check('指標內容是 .：該 session 的 --show exit 0，退回顯示 nosession 的任務', pShow.code === 0 && !pShow.err.includes('    at ') && pShow.out.includes(`檔案: .doit/tasks/${tname('longsid')}\n`), pShow.out + pShow.err);
+const pClaim = runLog(['--claim'], fz, 'Z');
+check('指標內容是 .：別的 session 列可接手任務不 crash，清單是 len100', pClaim.code === 1 && !pClaim.err.includes('    at ') && pClaim.err.includes(`可接手的任務：${tname('len100')}`), pClaim.err);
+const pStart = run(path.join(HOOKS, 'session-start.js'), startEvent({ cwd: fz, session_id: 'Y' }), fz);
+check('指標內容是 .：session-start exit 0 並列出 len100', pStart.code === 0 && !pStart.err.includes('    at ') && ((pStart.json || { hookSpecificOutput: {} }).hookSpecificOutput.additionalContext || '').includes(tname('len100')), pStart.out + pStart.err);
+check('指標內容是 .：指標檔內容不動', fs.readFileSync(ptr('dotp', fz), 'utf8') === '.\n');
+fs.rmSync(fz, { recursive: true, force: true });
+
+// --new 在 worktree 建好後寫入失敗：收掉 worktree、分支、任務檔，舊指標還原
+const fw = mkRepo('doit-fail-');
+fs.mkdirSync(path.join(fw, STATE, 'sessions'), { recursive: true });
+fs.writeFileSync(ptr('A', fw), 'gone.md\n');
+fs.writeFileSync(path.join(fw, STATE, 'tasks'), 'x');
+const fTask = runLog(['--new', 'x'], fw, 'A');
+check('--new 寫任務檔失敗（.doit/tasks 是檔案）→ exit 1，訊息含「寫不了指標或任務檔」', fTask.code === 1 && fTask.err.includes('寫不了指標或任務檔'), fTask.err);
+check('--new 寫任務檔失敗 → 舊指標還原成原內容，沒有 worktree 目錄與分支', fs.readFileSync(ptr('A', fw), 'utf8') === 'gone.md\n' && !fs.existsSync(wt('x', fw)) && !hasBranch('doit/x', fw) && git(['worktree', 'list'], fw).stdout.trim().split('\n').length === 1, git(['worktree', 'list'], fw).stdout);
+fs.rmSync(path.join(fw, STATE, 'tasks'));
+fs.rmSync(path.join(fw, STATE, 'sessions'), { recursive: true });
+fs.writeFileSync(path.join(fw, STATE, 'sessions'), 'x');
+const fPtr = runLog(['--new', 'y'], fw, 'A');
+check('--new 寫指標失敗（.doit/sessions 是檔案）→ exit 1，沒有任務檔、worktree 目錄與分支', fPtr.code === 1 && fPtr.err.includes('寫不了指標或任務檔') && !fs.existsSync(tfile('y', fw)) && !fs.existsSync(wt('y', fw)) && !hasBranch('doit/y', fw) && fs.readFileSync(path.join(fw, STATE, 'sessions'), 'utf8') === 'x', fPtr.err);
+fs.rmSync(path.join(fw, STATE, 'sessions'));
+const fOk = runLog(['--new', 'y'], fw, 'A');
+check('失敗後同 slug 可以重建', fOk.code === 0 && ptrText('A', fw) === tname('y') && hasBranch('doit/y', fw), fOk.err);
+fs.rmSync(fw, { recursive: true, force: true });
+
 console.log('\n[15] 舊格式相容：.doit/ACTIVE 指向沒有 worktree 欄的任務');
 const lg = mkRepo('doit-legacy-');
 const oldTask = path.join(lg, STATE, 'tasks', 'old.md');
@@ -1027,6 +1073,60 @@ check('4i A 待審查改自己 worktree 的檔放行、改主目錄檔被擋', a
 runLog(['--close', '完成', '[紀錄] 門檻通過'], hk, 'A');
 check('4j A 完成後改主目錄檔放行', allowed(hkEdit(hkMain, 'A')));
 fs.rmSync(hk, { recursive: true, force: true });
+
+console.log('\n[17] 連結形式的路徑、主目錄 merge worktree 的分支、不合法的指標檔名');
+const jr = mkRepo('doit-link-');
+const jl = `${jr}-link`;
+let linked = true;
+try { fs.symlinkSync(jr, jl, process.platform === 'win32' ? 'junction' : 'dir'); } catch (e) {
+  linked = false;
+  console.log(`  skip 建不了指向暫存 repo 的連結（${e.code || e.message}），略過連結形式的案例`);
+}
+const jNew = runLog(['--new', 'j', '--set', '下一步=探索'], jr, 'A');
+check('A --new j 成功', jNew.code === 0 && ptrText('A', jr) === tname('j'), jNew.err);
+const jEdit = (file) => run(path.join(HOOKS, 'guard-edit.js'), editEvent(file, { cwd: jl, session_id: 'A' }), jl);
+const jCommit = (c) => run(path.join(HOOKS, 'guard-commit.js'), bashEvent(c, { cwd: jl, session_id: 'A' }), jl);
+const jMain = path.join(jl, 'src', 'a.js');
+const jWtLink = path.join(jl, STATE, 'worktrees', `${day}-j`);
+if (linked) {
+  const jE = jEdit(jMain);
+  check('A 探索中，cwd 與 file_path 都是連結形式 → guard-edit 擋，訊息是 j 的任務', denied(jE) && denyMsg(jE).includes(tname('j')) && denyMsg(jE).includes('計畫尚未批准'), jE.out + jE.err);
+  check('A 探索中，連結形式改 .doit/tasks/x.md 放行', allowed(jEdit(path.join(jl, STATE, 'tasks', 'x.md'))));
+}
+runLog(['--set', '狀態=已批准', '--set', '下一步=x'], jr, 'A');
+runLog(['--set', '狀態=實作中', '--set', '下一步=x'], jr, 'A');
+if (linked) {
+  const jC = jCommit(`git -C "${jWtLink}" commit -m "wip: x"`);
+  check('A 實作中，git -C <連結形式的 worktree> commit -m "wip: x" → guard-commit 放行', allowed(jC), jC.out + jC.err);
+  check('A 實作中，-C <連結形式的主目錄> 的 wip commit 被擋', denied(jCommit(`git -C "${jl}" commit -m "wip: x"`)));
+  check('A 實作中，連結形式改自己 worktree 的檔放行', allowed(jEdit(path.join(jWtLink, 'src', 'a.js'))));
+  const jM = jEdit(jMain);
+  check('A 實作中，連結形式改主目錄檔被擋，訊息含 worktree 裡的對應路徑', denied(jM) && denyMsg(jM).includes(`.doit/worktrees/${day}-j/src/a.js`), jM.out + jM.err);
+  const libT = require(path.join(HOOKS, 'lib.js'));
+  check('realPath：不存在的路徑解析最近的既有祖先後接回剩下的部分', libT.realPath(path.join(jl, 'no', 'such.js')) === path.join(fs.realpathSync.native(jr), 'no', 'such.js'), libT.realPath(path.join(jl, 'no', 'such.js')));
+  // 連結本身用 unlink／rmdir 拿掉，不能遞迴刪到目標
+  try { fs.unlinkSync(jl); } catch { fs.rmdirSync(jl); }
+}
+
+// 分支被 worktree checkout 時，主目錄仍可 merge 它（不經 hook）
+fs.writeFileSync(path.join(wt('j', jr), 'merged.txt'), 'from worktree\n');
+spawnSync('git', ['add', 'merged.txt'], { cwd: wt('j', jr), encoding: 'utf8' });
+const jCi = spawnSync('git', ['commit', '-q', '-m', 'wip: merged.txt'], { cwd: wt('j', jr), encoding: 'utf8' });
+const jMerge = spawnSync('git', ['merge', 'doit/j'], { cwd: jr, encoding: 'utf8' });
+check('分支 doit/j 被 worktree checkout 時，主目錄 git merge doit/j exit 0 且檔案出現在主目錄', jCi.status === 0 && jMerge.status === 0 &&
+  // core.autocrlf=true 時主目錄 checkout 出來是 CRLF，只比內容
+  fs.existsSync(path.join(jr, 'merged.txt')) && fs.readFileSync(path.join(jr, 'merged.txt'), 'utf8').trim() === 'from worktree', `${jCi.status} ${jMerge.status} ${jCi.stderr}${jMerge.stdout}${jMerge.stderr}`);
+
+// sessions/ 下檔名不是合法鍵（a.b）：不當成 nosession 再讀一次
+const jN = runLog(['--new', 'n', '--set', '下一步=探索'], jr);
+fs.writeFileSync(ptr('a.b', jr), tname('j') + '\n');
+const jOpen = require(path.join(HOOKS, 'lib.js')).listOpenTasks(jr).map((p) => `${p.session}:${p.name}`).join(',');
+check('sessions/ 下有 a.b：listOpenTasks 只有 A 的 j 與 nosession 的 n 各一筆', jN.code === 0 && jOpen === `A:${tname('j')},nosession:${tname('n')}`, jOpen + jN.err);
+const jClaim = runLog(['--claim'], jr, 'C');
+check('sessions/ 下有 a.b：可接手清單只有 j，nosession 的 n 不出現', jClaim.code === 1 && jClaim.err.endsWith(`可接手的任務：${tname('j')}\n`), jClaim.err);
+const jStart = (run(path.join(HOOKS, 'session-start.js'), startEvent({ cwd: jr, session_id: 'C' }), jr).json || { hookSpecificOutput: {} }).hookSpecificOutput.additionalContext || '';
+check('sessions/ 下有 a.b：session-start 的清單裡 n 只出現一次', jStart.split(`- ${tname('n')}：`).length === 2, jStart);
+fs.rmSync(jr, { recursive: true, force: true });
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(failures ? `\n${failures} 個失敗` : '\n全部通過');

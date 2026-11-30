@@ -23,7 +23,7 @@ const file = path.resolve(cwd, filePath);
 if (lib.isOutsideProject(root, file)) lib.allow();
 
 // .doit/worktrees/<名稱>/ 之下的檔對應任務檔 <名稱>.md
-const rel = lib.normalize(path.relative(root, file));
+const rel = lib.normalize(lib.relReal(root, file));
 const inWt = rel.match(/^\.doit\/worktrees\/([^/]+)\//i);
 if (!inWt && lib.isUnderWfDir(root, file)) lib.allow();
 const task = inWt ? lib.readTask(root, inWt[1] + '.md') : lib.findTask(root, lib.sessionKey(input.session_id));

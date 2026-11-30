@@ -23,8 +23,8 @@ const HELP = `log.js：doit 任務檔寫入工具
   node log.js --lessons                                印出專案與全域教訓檔內容
   node log.js --lesson project|global < 內容            把一條教訓（stdin，markdown）追加到專案或全域教訓檔
   node log.js --lesson-bump project|global <編號> [--hit]  既有教訓再犯：犯錯次數 +1（--hit 則遇到次數 +1），「最近」改成今天
-  node log.js --new-plan <slug>                        建立 .doit/plans/<日期>-<slug>.md 骨架並印出路徑（給 /doit:plan 用；不動 ACTIVE）
-  node log.js --new-report <slug>                      建立 .doit/reports/<日期>-<slug>.md 骨架並印出路徑（給 /doit:explain 用；不動 ACTIVE）
+  node log.js --new-plan <slug>                        建立 .doit/plans/<日期>-<slug>.md 骨架並印出路徑（給 /doit:plan 用；不動 .doit/sessions/ 的任務指標）
+  node log.js --new-report <slug>                      建立 .doit/reports/<日期>-<slug>.md 骨架並印出路徑（給 /doit:explain 用；不動 .doit/sessions/ 的任務指標）
   node log.js --config                                 印出目前設定（沒有設定檔時是預設值）
   node log.js --config <鍵>=<值> ...                    修改設定，寫進 .doit/config.json（鍵與值見下方「設定」）
   node log.js --ref [名稱]                              印出 plugin 內的參考檔或 skill 全文（Read 被權限擋下時用）；不給名稱就列出可用名稱
@@ -351,7 +351,7 @@ function configCmd(root, pairs) {
   process.stdout.write(`檔案: ${lib.normalize(path.relative(root, p))}${fs.existsSync(p) ? '' : '（不存在，使用預設值）'}\n`);
 }
 
-// 計畫檔是 /doit:plan 的產出、報告是 /doit:explain 的產出。都不是任務檔，不動 ACTIVE，hooks 也不管它們。
+// 計畫檔是 /doit:plan 的產出、報告是 /doit:explain 的產出。都不是任務檔，不動 .doit/sessions/ 的任務指標，hooks 也不管它們。
 function newDoc(root, rawSlug, subdir, kind, title, headLines, sections) {
   const slug = rawSlug.replace(/[^a-z0-9-]/gi, '-').toLowerCase();
   const p = path.join(lib.wfDir(root), subdir, `${today()}-${slug}.md`);
@@ -495,7 +495,7 @@ function main() {
   if (args.ref !== undefined) { printRef(args.ref); return; }
 
   const root = lib.mainRoot(process.cwd());
-  if (!root) die(`找不到專案根目錄（沒有 .git 也沒有 ${lib.WF_DIR}/ACTIVE）`);
+  if (!root) die(`找不到專案根目錄（沒有 .git 也沒有 ${lib.WF_DIR}/${lib.SESSIONS_DIR}/）`);
   const dir = lib.wfDir(root);
   const sessionsDir = path.join(dir, lib.SESSIONS_DIR);
 
@@ -521,7 +521,7 @@ function main() {
     applySets(fields, args.sets);
     for (const l of args.lines) if (!TAG_RE.test(l)) die(`紀錄行格式不符：${l}`);
 
-    // 先建 worktree，成功才寫任務檔與指標：失敗時不留殘骸
+    // 先建 worktree，成功才寫指標與任務檔；寫入失敗會把 worktree 與分支收掉，不留殘骸
     const git = (a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
     try {
       fields['起始SHA'] = fields['起始SHA'] || git(['rev-parse', 'HEAD']);
@@ -539,12 +539,11 @@ function main() {
     try {
       git(['worktree', 'add', '-b', branch, wtRel, fields['起始SHA']]);
     } catch (e) {
-      fs.rmSync(wtAbs, { recursive: true, force: true });
+      try { fs.rmSync(wtAbs, { recursive: true, force: true }); } catch { /* 盡力清理 */ }
       die(`建不了 worktree（分支 ${branch}）：${String(e.stderr || e.message).trim()}\n${hint}`);
     }
     fields['分支'] = branch;
     fields['worktree'] = wtRel;
-    fs.mkdirSync(path.dirname(taskPath), { recursive: true });
     const body = [
       '',
       '## 需求原文',
@@ -557,9 +556,25 @@ function main() {
       stamp('[紀錄] 任務建立'),
       ...args.lines.map(stamp),
     ];
-    fs.writeFileSync(taskPath, serialize(fields, body));
-    fs.mkdirSync(sessionsDir, { recursive: true });
-    fs.writeFileSync(path.join(sessionsDir, SESSION), name + '\n');
+    const ptrPath = path.join(sessionsDir, SESSION);
+    // 同 session 指向已結束任務的舊指標：失敗時要還原
+    const oldPtr = fs.existsSync(ptrPath) && fs.statSync(ptrPath).isFile() ? fs.readFileSync(ptrPath) : null;
+    let wrotePtr = false;
+    try {
+      fs.mkdirSync(sessionsDir, { recursive: true });
+      fs.writeFileSync(ptrPath, name + '\n');
+      wrotePtr = true;
+      fs.mkdirSync(path.dirname(taskPath), { recursive: true });
+      fs.writeFileSync(taskPath, serialize(fields, body));
+    } catch (e) {
+      // 收掉這次 --new 建的東西；每一項各自嘗試，一項失敗不擋其他項
+      const quiet = (f) => { try { f(); } catch { /* 盡力清理 */ } };
+      quiet(() => fs.rmSync(taskPath, { force: true }));
+      if (wrotePtr) quiet(() => (oldPtr ? fs.writeFileSync(ptrPath, oldPtr) : fs.rmSync(ptrPath, { force: true })));
+      quiet(() => git(['worktree', 'remove', '--force', wtRel]));
+      quiet(() => git(['branch', '-D', branch]));
+      die(`寫不了指標或任務檔：${e.message}\n已收掉這次建的 worktree ${wtRel} 與分支 ${branch}`);
+    }
     process.stdout.write(`已建立 ${lib.normalize(path.relative(root, taskPath))}，指標 ${lib.WF_DIR}/${lib.SESSIONS_DIR}/${SESSION} 已指向它\nworktree: ${lib.normalize(wtAbs)}\n分支: ${branch}\n`);
     return;
   }
@@ -577,14 +592,16 @@ function main() {
     const own = lib.readPointer(root, SESSION);
     if (!lib.isClosed(own) && own.name !== name) die(`已有進行中的任務 ${own.name}（狀態「${own.fields['狀態']}」）。先用 --close 完成|中止 結束它再 --claim`);
     const holders = fs.existsSync(sessionsDir)
-      ? fs.readdirSync(sessionsDir).filter((s) => fs.readFileSync(path.join(sessionsDir, s), 'utf8').trim() === name)
+      ? fs.readdirSync(sessionsDir, { withFileTypes: true }).filter((e) => e.isFile() && lib.sessionKey(e.name) === e.name && fs.readFileSync(path.join(sessionsDir, e.name), 'utf8').trim() === name).map((e) => e.name)
       : [];
     if (!holders.length || holders.includes(lib.NO_SESSION)) die(`${name} 是 ${lib.NO_SESSION} 或舊格式任務，對所有 session 生效，不能接手`);
     if (lib.isClosed(lib.readPointer(root, holders[0]))) die(`任務已結束，不能接手：${name}`);
     // 先寫自己的再刪別人的：中斷在中間時兩邊都擁有任務，重跑一次 --claim 會清掉
-    fs.writeFileSync(path.join(sessionsDir, SESSION), name + '\n');
-    for (const s of holders) if (s !== SESSION) fs.rmSync(path.join(sessionsDir, s), { force: true });
+    try { fs.writeFileSync(path.join(sessionsDir, SESSION), name + '\n'); } catch (e) { die(`寫不了指標：${e.message}`); }
+    const stuck = [];
+    for (const s of holders) if (s !== SESSION) { try { fs.rmSync(path.join(sessionsDir, s), { force: true }); } catch { stuck.push(s); } }
     process.stdout.write(`已接手 ${name}，指標 ${lib.WF_DIR}/${lib.SESSIONS_DIR}/${SESSION} 已指向它\n`);
+    for (const s of stuck) process.stdout.write(`舊指標刪不掉：${lib.WF_DIR}/${lib.SESSIONS_DIR}/${s}，重跑一次 --claim 可清\n`);
     return;
   }
 

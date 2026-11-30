@@ -78,34 +78,49 @@ function parseFrontmatter(text) {
   return { fields, headerEnd: i, lines };
 }
 
+// 解析 symlink／junction 後的實體路徑：git 回的是實體路徑，hook 收到的可能是連結形式，比對前兩邊都要過這裡。
+// 路徑不存在時解析最近的既有祖先再接回剩下的部分；都失敗回原值
+function realPath(p) {
+  if (!p) return p;
+  let dir = path.resolve(String(p));
+  let rest = '';
+  for (;;) {
+    try { return path.join(fs.realpathSync.native(dir), rest); } catch { /* 不存在，往上找 */ }
+    const parent = path.dirname(dir);
+    if (parent === dir) return p;
+    rest = path.join(path.basename(dir), rest);
+    dir = parent;
+  }
+}
+
 // 主目錄（.doit/ 只放這裡）：worktree 裡執行也回主目錄；不是 git repo 時退回 findProjectRoot
 function mainRoot(cwd) {
   try {
     const out = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     const m = out.match(/^worktree (.+)$/m);
-    if (m) return path.resolve(m[1].trim());
+    if (m) return realPath(path.resolve(m[1].trim()));
   } catch { /* 不是 git repo 或 git 不可用 */ }
-  return findProjectRoot(cwd);
+  return realPath(findProjectRoot(cwd));
 }
 
 // session id 會拿來當檔名，不合法或取不到時用固定鍵
 function sessionKey(id) {
-  return /^[\w-]+$/.test(String(id || '')) ? String(id) : NO_SESSION;
+  return /^[\w-]{1,100}$/.test(String(id || '')) ? String(id) : NO_SESSION;
 }
 
-// 依任務檔名讀任務；任務檔不存在回 null
+// 依任務檔名讀任務；任務檔不存在或不是一般檔案（指標內容是 . 之類）回 null
 function readTask(root, name) {
   if (!root || !name) return null;
   const taskPath = path.join(wfDir(root), 'tasks', name);
-  if (!fs.existsSync(taskPath)) return null;
+  if (!fs.existsSync(taskPath) || !fs.statSync(taskPath).isFile()) return null;
   const text = fs.readFileSync(taskPath, 'utf8');
   const { fields, headerEnd, lines } = parseFrontmatter(text);
   return { name, taskPath, fields, headerEnd, lines, text };
 }
 
-// 讀指標檔（內容是任務檔名）指向的任務；指標或任務檔不存在回 null
+// 讀指標檔（內容是任務檔名）指向的任務；指標不是一般檔案、或任務檔不存在回 null
 function readPointed(root, pointerPath) {
-  if (!root || !fs.existsSync(pointerPath)) return null;
+  if (!root || !fs.existsSync(pointerPath) || !fs.statSync(pointerPath).isFile()) return null;
   return readTask(root, fs.readFileSync(pointerPath, 'utf8').trim());
 }
 
@@ -149,19 +164,26 @@ function listOpenTasks(root) {
   const dir = path.join(wfDir(root), SESSIONS_DIR);
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir).sort()
+    // 檔名不是合法鍵的會被 sessionKey 換成 nosession，等於把 nosession 的任務再列一次
+    .filter((session) => sessionKey(session) === session)
     .map((session) => ({ session, task: readPointer(root, session) }))
     .filter((p) => !isClosed(p.task))
     .map(({ session, task }) => ({ session, name: task.name, status: task.fields['狀態'], worktree: task.fields['worktree'] || '' }));
 }
 
+// filePath 相對 root 的路徑，兩邊都先解析成實體路徑；所有「在不在 root 之內」的比對都走這裡
+function relReal(root, filePath) {
+  return path.relative(realPath(root), realPath(path.resolve(root, filePath)));
+}
+
 function isUnderWfDir(root, filePath) {
-  const rel = normalize(path.relative(root, path.resolve(root, filePath)));
+  const rel = normalize(relReal(root, filePath));
   return rel === normalize(WF_DIR) || rel.startsWith(normalize(WF_DIR) + '/');
 }
 
 // 檔案是否在專案根目錄之外（不同磁碟或 .. 開頭）
 function isOutsideProject(root, filePath) {
-  const rel = path.relative(root, path.resolve(root, filePath));
+  const rel = relReal(root, filePath);
   return rel.startsWith('..') || path.isAbsolute(rel);
 }
 
@@ -219,7 +241,7 @@ function nowStamp() {
 module.exports = {
   WF_DIR, ACTIVE_FILE, SESSIONS_DIR, NO_SESSION, GLOBAL_LESSONS, STATUS, ALL_STATUSES, LOCKED_STATUSES, CLOSED_STATUSES, TIERS,
   readStdinJson, normalize, findProjectRoot, wfDir, parseFrontmatter,
-  mainRoot, sessionKey, readTask, readPointer, readLegacy, findTask, listOpenTasks,
-  isClosed, worktreeOf, everImplemented, isUnderWfDir, isOutsideProject, QUOTED, stripShellLiterals,
+  realPath, mainRoot, sessionKey, readTask, readPointer, readLegacy, findTask, listOpenTasks,
+  isClosed, worktreeOf, everImplemented, relReal, isUnderWfDir, isOutsideProject, QUOTED, stripShellLiterals,
   denyPreToolUse, allow, blockStop, sessionContext, nowStamp,
 };
