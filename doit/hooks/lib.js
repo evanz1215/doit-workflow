@@ -1,10 +1,9 @@
 'use strict';
-// hooks 與 tools 共用的小工具：讀 stdin、找任務檔、解析頂端欄位。
-// 不依賴任何第三方套件。
+// hooks 與 tools 共用的小工具：讀 stdin、找專案根目錄、解析頂端欄位。
+// 不依賴任何第三方套件。每個 checkout（含使用者自行建立的 git worktree）各自維護自己的 .doit/。
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 
 // 狀態目錄放 repo 根目錄的 .doit/，不放 .claude/：Claude Code 把 .claude/ 視為敏感區，
 // 直接 Edit 會跳權限詢問。
@@ -46,7 +45,7 @@ function normalize(p) {
   return String(p || '').replace(/\\/g, '/');
 }
 
-// 從 start 往上找到含 .doit/sessions 或 .git 的目錄；找不到回 null
+// 從 start 往上找到含 .doit/sessions 或 .git（目錄或 worktree 的 .git 檔）的目錄；找不到回 null
 function findProjectRoot(start) {
   let dir = path.resolve(start || process.cwd());
   for (;;) {
@@ -62,7 +61,7 @@ function wfDir(root) {
   return path.join(root, WF_DIR);
 }
 
-// 解析頂端 --- 包住的 key: value 欄位；回 { fields, bodyStart }
+// 解析頂端 --- 包住的 key: value 欄位；回 { fields, headerEnd, lines }
 function parseFrontmatter(text) {
   const lines = text.split(/\r?\n/);
   if (lines[0] !== '---') return { fields: {}, headerEnd: -1, lines };
@@ -76,7 +75,7 @@ function parseFrontmatter(text) {
   return { fields, headerEnd: i, lines };
 }
 
-// 解析 symlink／junction 後的實體路徑：git 回的是實體路徑，hook 收到的可能是連結形式，比對前兩邊都要過這裡。
+// 解析 symlink／junction 後的實體路徑：比對「在不在專案內」前兩邊都要過這裡。
 // 路徑不存在時解析最近的既有祖先再接回剩下的部分；都失敗回原值
 function realPath(p) {
   if (!p) return p;
@@ -91,14 +90,10 @@ function realPath(p) {
   }
 }
 
-// 主目錄（.doit/ 只放這裡）：worktree 裡執行也回主目錄；不是 git repo 時退回 findProjectRoot
-function mainRoot(cwd) {
-  try {
-    const out = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    const m = out.match(/^worktree (.+)$/m);
-    if (m) return realPath(path.resolve(m[1].trim()));
-  } catch { /* 不是 git repo 或 git 不可用 */ }
-  return realPath(findProjectRoot(cwd));
+// 目前專案（或使用者自建 worktree）的實體根目錄；不跨 checkout 跳回主目錄
+function projectRoot(cwd) {
+  const r = findProjectRoot(cwd);
+  return r ? realPath(r) : null;
 }
 
 // session id 會拿來當檔名，不合法或取不到時用固定鍵
@@ -130,12 +125,6 @@ function isClosed(task) {
   return !task || CLOSED_STATUSES.includes(task.fields['狀態']);
 }
 
-// 任務 worktree 的絕對路徑；worktree 欄空白（任務在主目錄做）時回 ''
-function worktreeOf(root, task) {
-  const w = task.fields['worktree'];
-  return w ? path.resolve(root, w) : '';
-}
-
 // 進過「實作中」：看 log.js 改狀態時自動寫的紀錄行
 function everImplemented(task) {
   return task.lines.some((l) => l.endsWith(`[紀錄] 狀態 → ${STATUS.IMPLEMENTING}`));
@@ -161,7 +150,7 @@ function listOpenTasks(root) {
     .filter((session) => sessionKey(session) === session)
     .map((session) => ({ session, task: readPointer(root, session) }))
     .filter((p) => !isClosed(p.task))
-    .map(({ session, task }) => ({ session, name: task.name, status: task.fields['狀態'], worktree: task.fields['worktree'] || '' }));
+    .map(({ session, task }) => ({ session, name: task.name, status: task.fields['狀態'] }));
 }
 
 // filePath 相對 root 的路徑，兩邊都先解析成實體路徑；所有「在不在 root 之內」的比對都走這裡
@@ -184,13 +173,9 @@ function isOutsideProject(root, filePath) {
 const QUOTED = '\u0001';
 
 // 把 shell 指令「去皮」：移除 heredoc 內文與引號字串，只留真正的指令結構。
-// 用在判斷 git push / merge / commit 時，避免 commit 訊息或紀錄文字裡的字被誤判。
 function stripShellLiterals(cmd) {
   let s = String(cmd);
-  // 取代後等長，讓去皮後的位置能對回原始指令（guard-commit 逐個 commit 切段、取回 -C 的值要用）
-  // heredoc：<<'EOF' ... EOF、<<EOF ... EOF、<<-EOF
   s = s.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, (m) => ' '.repeat(m.length));
-  // 雙引號與單引號字串
   const quoted = (m) => QUOTED.repeat(m.length);
   s = s.replace(/"(?:[^"\\]|\\.)*"/g, quoted);
   s = s.replace(/'[^']*'/g, quoted);
@@ -215,7 +200,6 @@ function fileSig(abs) {
   try { return 'sha1:' + require('crypto').createHash('sha1').update(fs.readFileSync(abs)).digest('hex'); } catch { return 'unreadable'; }
 }
 
-// 不存在回 undefined；是目錄、讀不到或不是 JSON 回 null
 function readJson(p) {
   if (!fs.existsSync(p)) return undefined;
   try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; }
@@ -263,8 +247,8 @@ function nowStamp() {
 module.exports = {
   WF_DIR, SESSIONS_DIR, NO_SESSION, GLOBAL_LESSONS, STATUS, ALL_STATUSES, LOCKED_STATUSES, CLOSED_STATUSES, TIERS,
   readStdinJson, normalize, findProjectRoot, wfDir, parseFrontmatter,
-  realPath, mainRoot, sessionKey, readTask, readPointer, findTask, listOpenTasks,
-  isClosed, worktreeOf, everImplemented, relReal, isUnderWfDir, isOutsideProject, QUOTED, stripShellLiterals,
+  realPath, projectRoot, sessionKey, readTask, readPointer, findTask, listOpenTasks,
+  isClosed, everImplemented, relReal, isUnderWfDir, isOutsideProject, QUOTED, stripShellLiterals,
   denyPreToolUse, allow, blockStop, sessionContext, nowStamp,
   SNAP_DIR, PENDING_FILE, snapDir, fileSig, readJson, writeJson,
 };

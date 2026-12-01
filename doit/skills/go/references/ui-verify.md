@@ -27,7 +27,7 @@
 ## 階段 6：怎麼驗
 
 1. **找 dev server 指令**：`package.json` 的 `scripts`（dev / start / serve）、README、`Makefile`、`.claude/launch.json`。記下來源檔案。找不到就不要猜一個指令硬跑，記「需使用者手動確認」。
-2. **起 server**：dev server 要從任務的 worktree 起，改動在那裡，主目錄的程式碼沒有這次的變更。有 `preview_start` 工具就用它（沒有 `.claude/launch.json` 時先建一條設定，設定要讓 server 跑 worktree 裡的程式碼）；沒有就用 Bash 背景執行 `cd <worktree 絕對路徑> && <指令>` 並把輸出導到 scratchpad 的 log 檔。等到 log 出現 ready 字樣或 port 可連再往下。起不來（port 被占、缺環境變數、缺資料庫）→ 記下確切錯誤，標「需使用者手動確認」，不要花超過兩次嘗試去修環境。
+2. **起 server**：有 `preview_start` 工具就用它（沒有 `.claude/launch.json` 時先建一條設定）；沒有就用 Bash 背景執行 dev server 指令並把輸出導到 scratchpad 的 log 檔。等到 log 出現 ready 字樣或 port 可連再往下。起不來（port 被占、缺環境變數、缺資料庫）→ 記下確切錯誤，標「需使用者手動確認」，不要花超過兩次嘗試去修環境。
 3. **照驗收標準操作**：開網址、做標準寫的每個動作。**用 `read_page` 或 `get_page_text` 讀實際文字**來比對預期畫面，截圖只用來輔助看版面，不能單獨當證據。
 4. **看 console**：`read_console_messages` 只看 error 層級。新出現的錯誤算這次造成，除非能證明基準就有。
 5. **記證據**：
@@ -35,7 +35,7 @@
    [證據 標準2] 瀏覽器：http://localhost:3000/products → 點「Widget」→ 價格欄文字「$1,234.50」，console 無 error
    ```
    每條 UI 標準一行，寫實際讀到的文字，不寫「符合預期」。
-6. **收尾**：自己起的 server 自己停（`preview_stop` 或結束背景行程）。新增的 `.claude/launch.json` 若原本不存在，刪掉，不留在任務的 worktree 裡變成計畫外變更。
+6. **收尾**：自己起的 server 自己停（`preview_stop` 或結束背景行程）。新增的 `.claude/launch.json` 若原本不存在，刪掉，不留在專案裡變成計畫外變更。
 
 ## 高風險
 

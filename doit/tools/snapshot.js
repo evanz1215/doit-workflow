@@ -1,0 +1,232 @@
+'use strict';
+// 審查修正前快照與差異核對：
+// 儲存在 .doit/rev-snapshots/<task-stem>/（與 guard-dirty 的 .doit/snapshots/ 隔離，不被 24h 清理誤刪）。
+// 使用 SHA-1 雜湊比對已追蹤與未追蹤檔，徹底消除 commit=off 未追蹤檔盲點與多批派工核對衝突。
+
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const lib = require('../hooks/lib.js');
+
+const REV_SNAP_DIR = 'rev-snapshots';
+const MAX_BACKUP_BYTES = 1024 * 1024;
+const LABEL_RE = /^[a-z0-9_-]{1,40}$/i;
+
+function gitOut(args, cwd) {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  if (r.error || r.status !== 0) return null;
+  return r.stdout;
+}
+
+function gitStatusList(dir) {
+  const out = gitOut(['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all'], dir);
+  if (out === null) return null;
+  const parts = out.split('\0');
+  const list = [];
+  for (let i = 0; i < parts.length; i++) {
+    const e = parts[i];
+    if (!e) continue;
+    const code = e.slice(0, 2);
+    const file = lib.normalize(e.slice(3));
+    if (code[0] === 'R' || code[0] === 'C') i++;
+    if (file === lib.WF_DIR || file.startsWith(lib.WF_DIR + '/')) continue;
+    list.push({ code, file });
+  }
+  return list;
+}
+
+// 保守判斷測試檔：只有明確位於測試目錄或 *.test.* / *.spec.* 才算測試檔，其餘一律算非測試檔（需重審）
+function isTestFile(rel) {
+  const p = lib.normalize(rel);
+  return /(^|\/)(test|tests|__tests__|spec|specs)\//i.test(p) || /\.(test|spec)\.[^/]+$/i.test(p);
+}
+
+function snapDirOf(root, task) {
+  const stem = path.basename(task.name, '.md');
+  return path.join(lib.wfDir(root), REV_SNAP_DIR, stem);
+}
+
+function listSnapshots(root, task) {
+  const dir = snapDirOf(root, task);
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir)
+    .filter((f) => f.endsWith('.json'))
+    .map((f) => {
+      const p = path.join(dir, f);
+      const st = fs.statSync(p);
+      return { label: f.slice(0, -5), file: p, mtimeMs: st.mtimeMs };
+    })
+    .sort((a, b) => a.mtimeMs - b.mtimeMs || a.label.localeCompare(b.label));
+}
+
+function nextAutoLabel(root, task) {
+  const existing = new Set(listSnapshots(root, task).map((s) => s.label));
+  for (let n = 1; ; n++) {
+    const cand = `r${n}`;
+    if (!existing.has(cand)) return cand;
+  }
+}
+
+function createSnapshot(root, task, labelOpt, note) {
+  const taskDir = root;
+  const label = labelOpt ? String(labelOpt).trim() : nextAutoLabel(root, task);
+  if (!LABEL_RE.test(label)) throw new Error(`快照標籤不合法「${label}」（僅限英數字、底線、連字號，1–40 字元）`);
+
+  const dir = snapDirOf(root, task);
+  const snapPath = path.join(dir, `${label}.json`);
+  if (fs.existsSync(snapPath)) throw new Error(`快照 ${label} 已存在，請換一個名稱或省略讓工具自動編號`);
+
+  const list = gitStatusList(taskDir);
+  if (!list) throw new Error(`無法在 ${lib.normalize(taskDir)} 執行 git status`);
+
+  const files = {};
+  const untrackedBackedUp = [];
+  const backupRoot = path.join(dir, `${label}.untracked`);
+
+  for (const { code, file } of list) {
+    const abs = path.join(taskDir, file);
+    files[file] = { code, sig: lib.fileSig(abs) };
+    if (code === '??') {
+      try {
+        const st = fs.statSync(abs);
+        if (st.isFile() && st.size <= MAX_BACKUP_BYTES) {
+          const dst = path.join(backupRoot, file);
+          fs.mkdirSync(path.dirname(dst), { recursive: true });
+          fs.copyFileSync(abs, dst);
+          untrackedBackedUp.push(file);
+        }
+      } catch { /* 略過無法讀取的檔案，仍以 sig 記錄 */ }
+    }
+  }
+
+  const headSha = (gitOut(['rev-parse', 'HEAD'], taskDir) || '').trim();
+  if (!headSha) throw new Error(`無法取得 HEAD SHA（${lib.normalize(taskDir)}）`);
+  const stashSha = (gitOut(['stash', 'create'], taskDir) || '').trim();
+  const gitRef = stashSha || headSha;
+
+  lib.writeJson(snapPath, {
+    label,
+    createdAt: lib.nowStamp(),
+    headSha,
+    gitRef,
+    files,
+    untrackedBackedUp,
+  });
+
+  const cleanNote = String(note || '審查修正前').replace(/[\r\n]+/g, ' ').trim();
+  return {
+    label,
+    gitRef,
+    shortRef: gitRef.slice(0, 7),
+    taskDir: lib.normalize(taskDir),
+    dirtyCount: list.length,
+    untrackedCount: untrackedBackedUp.length,
+    logLine: `[紀錄] 修正前快照 ${label}（${gitRef.slice(0, 7)}）：${cleanNote}`,
+  };
+}
+
+function diffSince(root, task, labelOpt) {
+  const taskDir = root;
+  const dir = snapDirOf(root, task);
+  let label = labelOpt ? String(labelOpt).trim() : '';
+  if (!label) {
+    const all = listSnapshots(root, task);
+    if (!all.length) throw new Error('這個任務還沒有任何修正前快照（請先跑 log.js --snapshot）');
+    label = all[all.length - 1].label;
+  }
+  const snapPath = path.join(dir, `${label}.json`);
+  const snap = lib.readJson(snapPath);
+  if (!snap || typeof snap !== 'object' || !snap.files) {
+    throw new Error(`找不到或無法讀取快照 ${label}`);
+  }
+
+  const list = gitStatusList(taskDir);
+  if (!list) throw new Error(`無法在 ${lib.normalize(taskDir)} 執行 git status`);
+
+  const cur = new Map();
+  for (const { code, file } of list) {
+    cur.set(file, { code, sig: lib.fileSig(path.join(taskDir, file)) });
+  }
+
+  const added = [];
+  const modified = [];
+  const deleted = [];
+  const untrackedChanged = [];
+
+  for (const f of new Set([...Object.keys(snap.files), ...cur.keys()])) {
+    const prev = snap.files[f];
+    const b = prev ? prev.sig : 'clean';
+    const curEntry = cur.get(f);
+    const a = curEntry ? curEntry.sig : 'clean';
+    if (a === b) continue;
+    const isDel = (curEntry && (a === 'missing' || curEntry.code.includes('D'))) || (!curEntry && prev && prev.code === '??');
+    const isNew = !prev && curEntry && (curEntry.code === '??' || curEntry.code[0] === 'A');
+    if (isDel) {
+      deleted.push(f);
+    } else if (isNew) {
+      added.push(f);
+      if (curEntry.code === '??') untrackedChanged.push(f);
+    } else {
+      modified.push(f);
+      if (curEntry && curEntry.code === '??') untrackedChanged.push(f);
+    }
+  }
+
+  added.sort();
+  modified.sort();
+  deleted.sort();
+  untrackedChanged.sort();
+  const changed = [...added, ...modified, ...deleted].sort();
+  const nonTestFiles = changed.filter((f) => !isTestFile(f));
+  const touchedNonTest = nonTestFiles.length > 0;
+
+  const gitRefValid = spawnSync('git', ['cat-file', '-e', `${snap.gitRef}^{commit}`], { cwd: taskDir }).status === 0;
+  const baseSha = task.fields['起始SHA'] || 'HEAD';
+  const normDir = lib.normalize(taskDir);
+  const diffCmd = gitRefValid
+    ? `git -C "${normDir}" diff ${snap.gitRef}`
+    : `git -C "${normDir}" diff ${baseSha}`;
+
+  const backupRoot = path.join(dir, `${label}.untracked`);
+  const untrackedDiffs = untrackedChanged.map((f) => {
+    const bPath = path.join(backupRoot, f);
+    const cPath = path.join(taskDir, f);
+    if (fs.existsSync(bPath) && fs.existsSync(cPath)) {
+      return { file: f, kind: 'modified-untracked', cmd: `git diff --no-index -- "${lib.normalize(bPath)}" "${lib.normalize(cPath)}"` };
+    }
+    return { file: f, kind: 'new-untracked', cmd: null };
+  });
+
+  return {
+    label,
+    snap,
+    taskDir: normDir,
+    added,
+    modified,
+    deleted,
+    changed,
+    untrackedChanged,
+    nonTestFiles,
+    touchedNonTest,
+    gitRefValid,
+    diffCmd,
+    untrackedDiffs,
+  };
+}
+
+function checkAllowed(changed, allowList) {
+  const allowed = new Set(allowList.map((f) => lib.normalize(f).replace(/^\.\//, '').trim()).filter(Boolean));
+  const outOfScope = changed.filter((f) => !allowed.has(lib.normalize(f).replace(/^\.\//, '')));
+  return { ok: outOfScope.length === 0, outOfScope };
+}
+
+module.exports = {
+  REV_SNAP_DIR,
+  gitStatusList,
+  isTestFile,
+  snapDirOf,
+  listSnapshots,
+  createSnapshot,
+  diffSince,
+  checkAllowed,
+};

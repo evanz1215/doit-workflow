@@ -11,8 +11,7 @@
 類型: feat | fix | refactor | test | perf | docs | chore
 計畫版本: 0
 批准: 無 | v1「<使用者原話>」
-分支: <類型>/<slug>
-worktree: .doit/worktrees/<日期>-<slug>
+分支: 尚未建立 | <類型>/<slug>
 base: main
 起始SHA: <sha>
 下一步: <一句話，接續時第一件要做的事>
@@ -27,6 +26,9 @@ base: main
 ## 影響範圍
 <被修改的函式／介面 → 所有呼叫者（檔案:行）>
 
+## 專案慣例
+<階段 0 整理的相關規則，供 log.js --prompt 自動帶給 subagent>
+
 ## 紀錄
 [時間] [標籤] ...
 
@@ -34,11 +36,10 @@ base: main
 （見下方格式；新版本追加在檔尾，不改舊版本）
 ```
 
-頂端欄位與紀錄行**只能用 `log.js` 寫**（`log.js --help` 看用法）。「需求原文」「基準檢查」「影響範圍」的內容與 `## 計畫 vN` 小節直接用 Edit 寫：前三節填在對應標題下，計畫追加到檔尾。`.doit/` 不是敏感目錄，Edit 不會被擋。
+頂端欄位與紀錄行**只能用 `log.js` 寫**（`log.js --help` 看用法）。「需求原文」「基準檢查」「影響範圍」「專案慣例」的內容與 `## 計畫 vN` 小節直接用 Edit 寫。`.doit/` 不是敏感目錄，Edit 不會被擋。
 
-- **位置與指標**：任務檔在主目錄的 `.doit/tasks/<日期>-<slug>.md`；每個 session 的指標是 `.doit/sessions/<session id>`，指向這個 session 的任務。`.doit/` 只在主目錄，worktree 裡沒有；log.js 在哪裡執行都讀寫主目錄那一份。
-- **`分支` 與 `worktree`**：由 `log.js --new` 建立時填。`分支` 是 `<類型>/<slug>`；`worktree` 是相對主目錄的路徑（例如 `.doit/worktrees/20261127-add-paging`），絕對路徑是主目錄加這一欄。`base` 與 `起始SHA` 沒給時也由它填：主目錄被另一個未結束任務佔用而要建 worktree 時，取那個任務的 base 與它的 HEAD；其餘取主目錄目前的分支與 HEAD。
-- **沒有 worktree 的任務**：設定 `worktree=off`（預設），或 `auto` 而主目錄沒被佔用時，`--new` 不建 worktree，`worktree` 欄空白、`分支: 尚未建立`，在主目錄的分支上做、批准後要先開分支。
+- **位置與指標**：任務檔在專案目錄的 `.doit/tasks/<日期>-<slug>.md`；每個 session 的指標是 `.doit/sessions/<session id>`。每個 checkout（含使用者自行建立的 git worktree）各自維護獨立的 `.doit/`。
+- **`分支`、`base` 與 `起始SHA`**：`log.js --new` 建立時填 `base`（目前分支）、`起始SHA`（目前 HEAD），`分支` 預設為「尚未建立」，批准後進階段 5 開分支時更新。
 
 ## 計畫格式
 
@@ -111,10 +112,4 @@ base: main
 
 ## 接續檢查
 
-1. `log.js --show` 看狀態與下一步。顯示「無進行中任務」或已結束的任務、而輸出列了其他 session 未結束可接手的任務時：只有一個就直接 `log.js --claim <任務檔名>` 接手並在回報寫明「已從別的 session 接手，原 session 不再受限」；有多個就列出來問使用者要接哪一個，再 `--claim`。都沒有才是沒有可接續的任務。
-2. worktree 存在：`git worktree list` 列得到任務的 worktree（主目錄加「worktree」欄）。不見了算差異，問使用者。
-3. 分支：`git -C <worktree> branch --show-current` 等於「分支」欄。
-4. 起始 SHA 是 worktree HEAD 的祖先：`git -C <worktree> merge-base --is-ancestor <起始SHA> HEAD`。
-5. worktree 的狀態：`git -C <worktree> status --porcelain` 的內容要能對上最後幾行 `[完成]`／`[紀錄]`。
-6. 不符就列差異問使用者，不自動修。
-7. 沒有 worktree 的任務（`worktree` 欄空白）：第 3 到 5 項在主目錄做、不帶 `-C`，「分支」欄是「尚未建立」則應在 base 上；沒有第 2 項。
+接續檢查由 `node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --resume-check` 統一執行（含 session 接手、分支、起始 SHA、實作與審查斷點判定），依輸出結果接續。

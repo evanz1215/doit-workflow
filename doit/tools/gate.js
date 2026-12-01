@@ -1,0 +1,88 @@
+'use strict';
+// 完成門檻：只做機械檢查（計畫版本、證據、審查結論、blocker／major 處理與重審確認），不驗紀錄行真實性。
+
+const STAMP_RE = /^\[(\d{4}-\d\d-\d\d) (\d\d:\d\d)(:\d\d)?\] (.*)$/;
+const TIER_RANK = { '低': 0, '中': 1, '高': 2 };
+const FIX_BACK = '補記後重跑，或 --set 狀態=待審查 --set "下一步=…" 回階段 7 補做';
+const FIX_USER = 'agent 補不了，--set 狀態=待使用者 --set "下一步=…" 交使用者決定';
+
+function reviewProblems(lines, who) {
+  const concRe = new RegExp(`^\\[審查 ${who} @[^\\]]+\\].*?結論：(.*)$`);
+  let last = -1, verdict = '';
+  lines.forEach((l, i) => {
+    const m = l.match(concRe);
+    if (m) { last = i; verdict = m[1].trimStart().split(/[\s（）()，,。.]/)[0]; }
+  });
+  if (last === -1) return [`缺 ${who} 的審查結論行 [審查 ${who} @<sha>] 結論：…；${FIX_BACK}`];
+
+  const out = [];
+  const pending = { blocker: 0, major: 0 }, fixes = { blocker: 0, major: 0 };
+  let handled = 0, opinions = 0;
+  let reReviewPending = false, noReReview = false;
+  const opRe = new RegExp(`^\\[審查 ${who}\\] \\[(blocker|major)\\] (.*)$`);
+  const fixRe = new RegExp(`^\\[紀錄\\] 已修正 ${who} (blocker|major)：`);
+  const reReviewRe = /^\[紀錄\] 重審：(.+)$/;
+  const noReReviewRe = /^\[紀錄\] 不重審：只動測試檔/;
+
+  for (const l of lines.slice(last + 1)) {
+    const rr = l.match(reReviewRe);
+    if (rr) {
+      const targets = rr[1].split(/[、,，\s]+/).map((s) => s.trim()).filter(Boolean);
+      if (targets.includes(who)) reReviewPending = true;
+      continue;
+    }
+    if (noReReviewRe.test(l)) { noReReview = true; continue; }
+    const f = l.match(fixRe);
+    if (f) { fixes[f[1]]++; continue; }
+    const m = l.match(opRe);
+    if (!m) continue;
+    opinions++;
+    const [, lv, text] = m;
+    const rej = text.indexOf('→ 不採納');
+    const reason = rej === -1 ? null : text.slice(rej + 5).match(/^[：:](.*)$/);
+    // blocker 不採納先於已修正檢查，避免同一行同時出現兩個字樣時繞過
+    if (rej !== -1 && lv === 'blocker') out.push(`${who} 的 blocker 標了不採納（blocker 不能不採納）：${text}；${FIX_USER}`);
+    else if (text.includes('→ 已修正')) handled++;
+    else if (reason && reason[1].trim()) handled++;
+    else if (reason) out.push(`${who} 的 major 標了不採納但沒寫理由：${text}；紀錄只能追加，回階段 7 修掉後重審，或 --set 狀態=待使用者 --set "下一步=…" 交使用者決定`);
+    else pending[lv]++;
+  }
+
+  for (const lv of ['blocker', 'major']) {
+    if (fixes[lv] < pending[lv]) {
+      out.push(`${who} 有 ${pending[lv]} 條待處理的 ${lv}，只有 ${fixes[lv]} 行修正紀錄；每條修完補一行 [紀錄] 已修正 ${who} ${lv}：<意見摘要> → <怎麼改>，或 --set 狀態=待審查 --set "下一步=…" 回階段 7 補做`);
+    }
+    handled += Math.min(fixes[lv], pending[lv]);
+  }
+  if (!['可合併', '通過'].includes(verdict) && !handled) {
+    out.push(opinions
+      ? `${who} 最後一輪結論是「${verdict}」，但沒有一條已處理的 blocker／major；${FIX_BACK}`
+      : `${who} 最後一輪結論是「${verdict}」，卻沒有任何 blocker／major 意見行；${FIX_USER}`);
+  }
+  if (reReviewPending) {
+    out.push(`${who} 在最後一輪結論後有「[紀錄] 重審：…」紀錄，尚未看到新的審查結論行；${FIX_BACK}`);
+  } else if (fixes.blocker + fixes.major > 0 && !noReReview) {
+    out.push(`${who} 有已修正的 blocker／major，但尚未重審取得新結論，也沒有「[紀錄] 不重審：只動測試檔」；${FIX_BACK}`);
+  }
+  return out;
+}
+
+// fields 是寫入後的頂端欄位；body 是舊內容加這次的新紀錄行
+function gateProblems(fields, body, tierChanged) {
+  const lines = body.map((l) => l.match(STAMP_RE)).filter(Boolean).map((m) => m[4]);
+  const out = [];
+  if (tierChanged) out.push('同一次呼叫改了等級又設完成，不允許；先另一次呼叫改等級（門檻仍依紀錄裡最高的等級）');
+  if (!(Number(fields['計畫版本'] || 0) >= 1)) out.push(`計畫版本是 ${fields['計畫版本'] || '（缺欄）'}，要 ≥ 1：--set 計畫版本=N ${FIX_BACK}`);
+  if (!lines.some((l) => l.startsWith('[證據 標準'))) out.push(`缺證據：至少要一行 [證據 標準N] …；${FIX_BACK}`);
+  // 缺欄當成中；紀錄裡出現過更高的等級就照最高的，事後降級不會放寬門檻
+  let tier = TIER_RANK[fields['等級']] ?? 1;
+  for (const l of lines) {
+    const m = l.match(/^\[紀錄\] 等級 → (\S+)/);
+    if (m && TIER_RANK[m[1]] !== undefined) tier = Math.max(tier, TIER_RANK[m[1]]);
+  }
+  const who = tier === 2 ? ['verifier', 'reviewer'] : tier === 1 ? ['reviewer'] : [];
+  for (const w of who) out.push(...reviewProblems(lines, w));
+  return out;
+}
+
+module.exports = { STAMP_RE, TIER_RANK, gateProblems, reviewProblems };

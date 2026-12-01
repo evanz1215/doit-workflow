@@ -64,13 +64,6 @@ function allowed(r) {
 }
 const denyMsg = (r) => ((r.json || {}).hookSpecificOutput || {}).permissionDecisionReason || '';
 
-// 既有案例都在測「每個任務一個 worktree」：設定 worktree=always（預設 off 另在 [18] 測）
-function wtAlways(d) {
-  fs.mkdirSync(path.join(d, STATE), { recursive: true });
-  fs.writeFileSync(path.join(d, STATE, 'config.json'), '{"worktree":"always"}');
-  fs.appendFileSync(path.join(d, '.git', 'info', 'exclude'), `\n${STATE}/\n`);
-}
-
 // 完成門檻：中風險任務另一次呼叫先設計畫版本，--close 完成同一次帶證據與 reviewer 結論；失敗就記成 FAIL
 function closeDone(cwd, session) {
   runLog(['--set', '計畫版本=1'], cwd, session);
@@ -79,7 +72,7 @@ function closeDone(cwd, session) {
   return r;
 }
 
-// 建一個已 commit、worktree=always 的暫存 repo（mkdtemp 取唯一名稱）
+// 建一個已 commit 的暫存 repo（mkdtemp 取唯一名稱）
 const mkRepo = (prefix) => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   git(['init', '-q'], d);
@@ -88,7 +81,7 @@ const mkRepo = (prefix) => {
   fs.writeFileSync(path.join(d, 'README.md'), '# test\n');
   git(['add', '.'], d);
   git(['commit', '-q', '-m', 'init'], d);
-  wtAlways(d);
+  fs.appendFileSync(path.join(d, '.git', 'info', 'exclude'), `\n${STATE}/\n`);
   return d;
 };
 
@@ -99,16 +92,14 @@ const ptr = (s, d) => path.join(d, STATE, 'sessions', s);
 const ptrText = (s, d) => (fs.existsSync(ptr(s, d)) ? fs.readFileSync(ptr(s, d), 'utf8').trim() : null);
 const tfile = (slug, d) => path.join(d, STATE, 'tasks', tname(slug));
 const fieldOf = (file, k) => (fs.readFileSync(file, 'utf8').match(new RegExp(`^${k}: ?(.*)$`, 'm')) || [])[1];
-const wt = (slug, d) => path.join(d, STATE, 'worktrees', `${day}-${slug}`);
 
-// 文字檢查：must 全部出現、mustNot 都不出現
 const hasAll = (t, list) => list.every((s) => t.includes(s));
 const missing = (t, list) => list.filter((s) => !t.includes(s)).join(' ｜ ');
 const textCheck = (name, t, must, mustNot = []) => check(name, hasAll(t, must) && !mustNot.some((s) => t.includes(s)), `缺：${missing(t, must)}；不該有：${mustNot.filter((s) => t.includes(s)).join(' ｜ ')}`);
 
 module.exports = {
   PLUGIN, HOOKS, LOG, STATE,
-  check, done, envFor, run, runLog, git, denied, allowed, denyMsg, wtAlways, closeDone,
-  mkRepo, day, tname, ptr, ptrText, tfile, fieldOf, wt,
+  check, done, envFor, run, runLog, git, denied, allowed, denyMsg, closeDone,
+  mkRepo, day, tname, ptr, ptrText, tfile, fieldOf,
   hasAll, missing, textCheck,
 };

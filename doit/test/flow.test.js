@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { PLUGIN, HOOKS, LOG, STATE, check, done, run, runLog, git, denied, allowed, denyMsg, wtAlways, closeDone } = require('./helpers');
+const { PLUGIN, HOOKS, LOG, STATE, check, done, run, runLog, git, denied, allowed, denyMsg, closeDone } = require('./helpers');
 
 // ---- 建一個暫時的 git repo ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'doit-test-'));
@@ -22,13 +22,9 @@ const outsideFile = path.join(os.tmpdir(), 'doit-test-outside', 'helper.js');
 const POINTER = path.join(tmp, STATE, 'sessions', 'nosession');
 const taskPath = () => path.join(tmp, STATE, 'tasks', fs.readFileSync(POINTER, 'utf8').trim());
 const taskText = () => fs.readFileSync(taskPath(), 'utf8');
-// tmp 目前任務的 worktree（.doit/worktrees/<任務檔名去掉 .md>）；還沒有任務時是 tmp
-const curWt = () => (fs.existsSync(POINTER) ? path.join(tmp, STATE, 'worktrees', path.basename(taskPath(), '.md')) : tmp);
-const wtSrcFile = () => path.join(curWt(), 'src', 'a.js');
 // extra 用來帶 session_id、cwd、agent_id 等欄位
 const editEvent = (file, extra) => ({ hook_event_name: 'PreToolUse', tool_name: 'Edit', cwd: tmp, tool_input: { file_path: file, old_string: 'a', new_string: 'b' }, ...extra });
-// Bash 事件預設在目前任務的 worktree 裡：commit 只能做在 worktree
-const bashEvent = (command, extra) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: curWt(), tool_input: { command }, ...extra });
+const bashEvent = (command, extra) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: tmp, tool_input: { command }, ...extra });
 const stopEvent = (active, extra) => ({ hook_event_name: 'Stop', cwd: tmp, stop_hook_active: !!active, ...extra });
 const startEvent = (extra) => ({ hook_event_name: 'SessionStart', cwd: tmp, source: 'startup', ...extra });
 
@@ -67,9 +63,8 @@ check('設定檔被 git 排除', git(['status', '--porcelain'], tmp).stdout.trim
 fs.writeFileSync(cfgPath, '{"commit":"maybe"}');
 check('設定檔內容不合法時報錯', runLog(['--config'], tmp).code !== 0);
 fs.rmSync(cfgPath);
-wtAlways(tmp);
 const n = runLog(['--new', 'Add Paging', '--set', '類型=feat', '--set', 'base=main', '--set', '下一步=探索'], tmp);
-check('建立成功', n.code === 0, n.err);
+check('建立成功並輸出任務目錄', n.code === 0 && n.out.includes('任務目錄: '), n.out + n.err);
 check('指標 .doit/sessions/nosession 存在，不再寫 ACTIVE', fs.existsSync(POINTER) && !fs.existsSync(path.join(tmp, STATE, 'ACTIVE')));
 check('檔名含 slug', /-add-paging\.md$/.test(taskPath()), taskPath());
 const excl = fs.readFileSync(path.join(tmp, '.git', 'info', 'exclude'), 'utf8');
@@ -97,6 +92,12 @@ check('edit 專案檔被擋', denied(run(path.join(HOOKS, 'guard-edit.js'), edit
 check('edit 任務檔放行', allowed(run(path.join(HOOKS, 'guard-edit.js'), editEvent(taskPath()), tmp)));
 check('edit 反斜線路徑也被擋', denied(run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile.replace(/\//g, '\\')), tmp)));
 check('edit 專案外檔案放行', allowed(run(path.join(HOOKS, 'guard-edit.js'), editEvent(outsideFile), tmp)));
+const outsideDir = path.join(os.tmpdir(), 'doit-outside-repo-' + process.pid);
+check('探索中 git -C <專案外目錄> commit 放行', allowed(run(path.join(HOOKS, 'guard-commit.js'), bashEvent(`git -C "${outsideDir}" commit -m "init"`), tmp)));
+check('探索中 git -C <專案外目錄> push 放行', allowed(run(path.join(HOOKS, 'guard-commit.js'), bashEvent(`git -C "${outsideDir}" push origin main`), tmp)));
+check('探索中專案外 commit 串接專案內 push 仍被擋', denied(run(path.join(HOOKS, 'guard-commit.js'), bashEvent(`git -C "${outsideDir}" commit -m "init" && git push`), tmp)));
+check('探索中專案外 commit 串接 gh pr merge 仍被擋', denied(run(path.join(HOOKS, 'guard-commit.js'), bashEvent(`git -C "${outsideDir}" commit -m "init" && gh pr merge 1`), tmp)));
+check('探索中 bash -c 內專案外 commit 放行', allowed(run(path.join(HOOKS, 'guard-commit.js'), bashEvent(`bash -c 'git -C "${outsideDir}" commit -m "init"'`), tmp)));
 check('wip commit 在未批准時被擋', denied(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git commit -m "wip: x"'), tmp)));
 check('非 git 指令放行', allowed(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('npm test'), tmp)));
 check('git merge-base 放行（不是 merge）', allowed(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git merge-base --is-ancestor abc HEAD'), tmp)));
@@ -221,8 +222,10 @@ check('&& 串接的 git push 仍被擋', denied(run(path.join(HOOKS, 'guard-comm
 
 console.log('\n[7] 已批准：狀態改成實作中之前擋改檔，放行 wip commit，擋交付 commit 與 push');
 const apprEdit = run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp);
-check('已批准 edit 主目錄的檔被擋，訊息提示先 --set 狀態=實作中', denied(apprEdit) && denyMsg(apprEdit).startsWith('[doit]') && denyMsg(apprEdit).includes('--set 狀態=實作中'), denyMsg(apprEdit));
-check('已批准 edit worktree 的檔也被擋', denied(run(path.join(HOOKS, 'guard-edit.js'), editEvent(wtSrcFile()), tmp)));
+check('已批准但還沒開分支 edit 被擋，訊息提示開分支與 --set 狀態=實作中', denied(apprEdit) && denyMsg(apprEdit).startsWith('[doit]') && denyMsg(apprEdit).includes('開分支') && denyMsg(apprEdit).includes('--set 狀態=實作中'), denyMsg(apprEdit));
+runLog(['--set', '分支=feat/add-paging'], tmp);
+const apprEdit2 = run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp);
+check('已批准且已有分支但尚未改實作中 edit 仍被擋，訊息提示 --set 狀態=實作中', denied(apprEdit2) && denyMsg(apprEdit2).includes('--set 狀態=實作中'), denyMsg(apprEdit2));
 check('wip commit 放行', allowed(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git commit -m "wip: 步驟 1"'), tmp)));
 check('wip 單引號放行', allowed(run(path.join(HOOKS, 'guard-commit.js'), bashEvent("git add -A && git commit -m 'wip: 步驟 1'"), tmp)));
 check('wip heredoc 放行', allowed(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git commit -m "$(cat <<\'EOF\'\nwip: 步驟 2\n\n細節\nEOF\n)"'), tmp)));
@@ -245,10 +248,9 @@ for (const c of ['git -C . push', 'git -c user.name=x push origin HEAD', '/usr/b
 check('push 被擋', denied(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git push origin feat/x'), tmp)));
 check('merge 被擋', denied(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git merge feat/x'), tmp)));
 runLog(['--set', '狀態=實作中'], tmp);
-check('實作中 edit worktree 的檔放行', allowed(run(path.join(HOOKS, 'guard-edit.js'), editEvent(wtSrcFile()), tmp)));
-check('實作中 edit 主目錄的檔被擋', denied(run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp)));
+check('實作中 edit 專案檔放行', allowed(run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp)));
 runLog(['--set', '狀態=待審查'], tmp);
-check('待審查 edit worktree 的檔放行（修審查意見）', allowed(run(path.join(HOOKS, 'guard-edit.js'), editEvent(wtSrcFile()), tmp)));
+check('待審查 edit 專案檔放行（修審查意見）', allowed(run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp)));
 check('待審查 交付 commit 仍被擋', denied(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git commit -m "feat: paging"'), tmp)));
 
 console.log('\n[8] 完成：全部放行');

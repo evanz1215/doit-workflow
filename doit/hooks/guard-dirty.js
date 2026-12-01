@@ -2,13 +2,12 @@
 'use strict';
 // PreToolUse／PostToolUse／PostToolUseFailure (Bash|PowerShell)
 // 硬規則 1 的補強：guard-edit 只管 Edit/Write，用 Bash 寫檔（sed -i、> 重導向、腳本）擋不到。
-// 只看這個 session 的任務、只在實作還沒開始時檢查任務目錄（有 worktree 看 worktree，沒有看主目錄）：
+// 只看這個 session 的任務、只在實作還沒開始時檢查專案目錄：
 // Pre 對 git status 列出的檔拍快照（.doit/snapshots/<session>/<tool_use_id>.json），Post 再拍一次，
 // 只有這個指令執行期間有變化的檔才算數，記進未解決清單（pending.json）；清單不空就擋，
 // 檔案回到改動前的狀態或使用者確認後跑 log.js --dirty-ok 才清空。
 // 沒有快照可比（快照壞掉、tool_use_id 不合法、跑過背景指令、檔案太多）時退回看整個目錄。
 // 進過「實作中」又回到鎖定狀態刻意不檢查：那時的變更是實作產物；離開「實作還沒開始」時清單與背景旗標清掉。
-// 沒有 worktree 的任務（worktree 欄空白）條件是鎖定或已批准且分支尚未建立。
 // 例外：無人看管模式且等級為低（同 guard-edit）。
 
 const fs = require('fs');
@@ -28,7 +27,7 @@ const isFile = (p) => !!quiet(() => fs.statSync(p).isFile());
 
 const input = lib.readStdinJson();
 const cwd = input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
-const root = lib.mainRoot(cwd);
+const root = lib.projectRoot(cwd);
 if (!root) lib.allow();
 const key = lib.sessionKey(input.session_id);
 const sDir = lib.snapDir(root, key);
@@ -45,11 +44,10 @@ function tracked() {
   const status = task.fields['狀態'] || '';
   const approved = status === lib.STATUS.APPROVED;
   const locked = lib.LOCKED_STATUSES.includes(status);
-  const wtAbs = lib.worktreeOf(root, task);
-  const notStarted = wtAbs ? approved || (locked && !lib.everImplemented(task)) : (locked || approved) && task.fields['分支'] === '尚未建立';
+  const notStarted = approved || (locked && !lib.everImplemented(task));
   if (!notStarted) return null;
   if (task.fields['無人看管'] === '是' && task.fields['等級'] === '低') return null;
-  return { task, status, approved, wtAbs, dir: wtAbs || root };
+  return { task, status, approved, needBranch: task.fields['分支'] === '尚未建立', dir: root };
 }
 
 function clearState() {
@@ -176,15 +174,13 @@ function message(t, pending, fallback, dirty, kind) {
   const ORIG = { clean: '原本乾淨', dirty: '原本就有未 commit 的變更', new: '新出現的未追蹤檔' };
   const cap = (arr) => arr.slice(0, MAX_LISTED).join('\n') + (arr.length > MAX_LISTED ? `\n…（另有 ${arr.length - MAX_LISTED} 個）` : '');
   const logJs = lib.normalize(path.join(process.env.CLAUDE_PLUGIN_ROOT || path.resolve(__dirname, '..'), 'tools', 'log.js'));
-  const wt = lib.normalize(t.wtAbs);
-  let msg = `[doit] 任務 ${t.task.name} 狀態為「${t.status}」，${!t.approved ? '計畫還沒批准' : t.wtAbs ? '已批准但狀態還沒改成「實作中」' : '已批准但還沒開分支'}、實作還沒開始，` +
-    `${t.wtAbs ? `任務的 worktree（${wt}）` : `主目錄（${lib.normalize(t.dir)}）`}不該有專案檔變更。\n`;
+  let msg = `[doit] 任務 ${t.task.name} 狀態為「${t.status}」，${!t.approved ? '計畫還沒批准' : t.needBranch ? '已批准但還沒開分支' : '已批准但狀態還沒改成「實作中」'}、實作還沒開始，` +
+    `專案目錄（${lib.normalize(t.dir)}）不該有專案檔變更。\n`;
   if (pending.length) msg += `這個 session 的 Bash 指令執行期間有變更、還沒處理的檔：\n${cap(pending.map((p) => `- ${p.file}（${ORIG[p.orig] || ORIG.clean}）`))}\n`;
   if (dirty.length) msg += `無法比對指令執行前後的差異（${fallback}），改看整個目錄，git status 有：\n${cap(dirty.map((e) => `${e.code} ${e.file}`))}\n`;
   return msg + '處理規則：\n' +
     `- 確定是這個 session 的指令造成的，才用 node "${logJs}" "[錯誤 來源：agent 分類：流程] <哪個指令改了什麼>" 記一行。\n` +
-    (t.wtAbs ? `- 只有任務 worktree 裡原本乾淨的已追蹤檔，而且確定是這個指令造成的，才可以用 git -C "${wt}" checkout -- <檔> 還原。\n` : '') +
-    '- 主目錄的檔（可能有使用者或別的 session 的修改）、原本就有未 commit 的變更的檔、未追蹤的檔：一律不還原、不刪，列出來問使用者。\n' +
+    '- 專案目錄的檔（可能有使用者或別的 session 的修改）、原本就有未 commit 的變更的檔、未追蹤的檔：一律不還原、不刪，列出來問使用者。\n' +
     '- 分不出是誰改的、或使用者可能同時在改：不記錯誤、不還原，列出來問使用者。\n' +
     '- 是安裝依賴或基準測試留下的產物（例如 node_modules、build 輸出）：不記錯誤、不還原，列給使用者決定加進 .gitignore 或 .git/info/exclude。\n' +
     (pending.length || kind === 'pending'

@@ -1,0 +1,77 @@
+#!/usr/bin/env node
+'use strict';
+// log.js --snapshot 與 --diff-check：審查修正前快照、commit=off 未追蹤檔修改偵測、多批派工核對、與 guard-dirty 隔離。
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { HOOKS, STATE, check, done, run, runLog, mkRepo, tfile } = require('./helpers');
+
+console.log('\n[S1] --snapshot 與 --diff-check（含 commit=off 未追蹤檔、多批派工與 guard-dirty 隔離）');
+const repo = mkRepo('doit-snap-');
+// 設成 commit=off 測最難的未追蹤檔情境
+runLog(['--config', 'commit=off'], repo);
+runLog(['--new', 'snap-demo', '--set', '等級=高', '--set', '下一步=實作'], repo, 'S');
+runLog(['--set', '狀態=待審查', '--set', '下一步=等審查'], repo, 'S');
+
+// 模擬實作階段在 commit=off 下留下的檔案：一個修改既有檔、一個未追蹤的新原始檔、一個未追蹤測試檔
+fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+fs.mkdirSync(path.join(repo, 'test'), { recursive: true });
+fs.writeFileSync(path.join(repo, 'README.md'), '# v1\n');
+fs.writeFileSync(path.join(repo, 'src', 'app.js'), 'exports.x = 1;\n');
+fs.writeFileSync(path.join(repo, 'test', 'app.test.js'), 'test(1);\n');
+
+// 1. 拍整批快照（自動編號 r1）
+const s1 = runLog(['--snapshot', '--note', '修 verifier 與 reviewer'], repo, 'S');
+check('自動編號拍快照 r1 成功並記紀錄行',
+  s1.code === 0 && s1.out.includes('已建立快照 r1') &&
+  fs.readFileSync(tfile('snap-demo', repo), 'utf8').includes('[紀錄] 修正前快照 r1（'), s1.out + s1.err);
+check('快照存在 .doit/rev-snapshots/ 而非 .doit/snapshots/',
+  fs.existsSync(path.join(repo, STATE, 'rev-snapshots')) && !fs.existsSync(path.join(repo, STATE, 'snapshots')));
+check('同標籤重複拍快照被拒', runLog(['--snapshot', 'r1'], repo, 'S').code === 1);
+check('不合法標籤被拒', runLog(['--snapshot', '../bad'], repo, 'S').code === 1);
+
+// 2. 尚未修改時 --diff-check：全部為無、動到非測試為否
+const d0 = runLog(['--diff-check', 'r1'], repo, 'S');
+check('無變更時 --diff-check 回無且動到非測試為否',
+  d0.code === 0 && d0.out.includes('新增: 無') && d0.out.includes('修改: 無') && d0.out.includes('動到測試以外的檔案: 否'), d0.out + d0.err);
+
+// 3. 模擬多批分開派工：派工 1 前拍 r1-p1，改「原本就已存在且未追蹤」的 src/app.js
+const sp1 = runLog(['--snapshot', 'r1-p1', '--note', '意見 1'], repo, 'S');
+check('自訂標籤 r1-p1 成功', sp1.code === 0 && sp1.out.includes('已建立快照 r1-p1'), sp1.out + sp1.err);
+fs.writeFileSync(path.join(repo, 'src', 'app.js'), 'exports.x = 2;\n');
+
+const dp1 = runLog(['--diff-check', 'r1-p1', '--allow', 'src/app.js'], repo, 'S');
+check('commit=off 修改快照前已存在的未追蹤檔：--diff-check 精準偵測、--allow 通過、提供未追蹤 Diff 指令',
+  dp1.code === 0 && dp1.out.includes('修改: src/app.js') && dp1.out.includes('未追蹤變更: src/app.js') &&
+  dp1.out.includes('動到測試以外的檔案: 是（src/app.js）') && dp1.out.includes('未追蹤 Diff（src/app.js）: git diff --no-index'), dp1.out + dp1.err);
+
+// 4. 派工 2 前拍 r1-p2，只改測試檔 test/app.test.js（不會把派工 1 的 src/app.js 誤判成範圍外！）
+runLog(['--snapshot', 'r1-p2', '--note', '意見 2'], repo, 'S');
+fs.writeFileSync(path.join(repo, 'test', 'app.test.js'), 'test(2);\n');
+const dp2Ok = runLog(['--diff-check', 'r1-p2', '--allow', 'test/app.test.js'], repo, 'S');
+check('同批第二次派工：--diff-check r1-p2 只看到 test/app.test.js（不誤報 src/app.js），且判為僅動測試檔',
+  dp2Ok.code === 0 && dp2Ok.out.includes('修改: test/app.test.js') && !dp2Ok.out.includes('src/app.js') &&
+  dp2Ok.out.includes('動到測試以外的檔案: 否'), dp2Ok.out + dp2Ok.err);
+
+const dp2Bad = runLog(['--diff-check', 'r1-p2', '--allow', 'src/other.js'], repo, 'S');
+check('--allow 發現範圍外檔案時 exit 1', dp2Bad.code === 1 && dp2Bad.err.includes('範圍外檔案：test/app.test.js'), dp2Bad.err);
+
+// 5. 新增全新未追蹤檔 + 刪除檔案 + 整批比對 r1
+fs.writeFileSync(path.join(repo, 'src', 'new.js'), 'exports.n = 1;\n');
+fs.rmSync(path.join(repo, 'README.md'));
+const dBatch = runLog(['--diff-check', 'r1'], repo, 'S');
+check('整批比對 r1 同時涵蓋新增、修改（含未追蹤檔）與刪除',
+  dBatch.code === 0 && dBatch.out.includes('新增: src/new.js') && dBatch.out.includes('修改: src/app.js、test/app.test.js') &&
+  dBatch.out.includes('刪除: README.md') && dBatch.out.includes('動到測試以外的檔案: 是'), dBatch.out + dBatch.err);
+
+// 6. 確認 guard-dirty 24h cleanup 不會誤刪 .doit/rev-snapshots/ 裡的舊快照
+const revDir = path.join(repo, STATE, 'rev-snapshots', path.basename(tfile('snap-demo', repo), '.md'));
+const r1Json = path.join(revDir, 'r1.json');
+const oldTime = new Date(Date.now() - 48 * 3600 * 1000);
+fs.utimesSync(r1Json, oldTime, oldTime);
+run(path.join(HOOKS, 'guard-dirty.js'), { hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: repo, session_id: 'Z', tool_use_id: 'toolu_clean1', tool_input: { command: 'ls' } }, repo);
+check('超過 48 小時的審查快照不被 guard-dirty cleanup 誤刪', fs.existsSync(r1Json));
+
+fs.rmSync(repo, { recursive: true, force: true });
+done();

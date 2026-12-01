@@ -14,7 +14,7 @@ const input = lib.readStdinJson();
 if (input.stop_hook_active) lib.allow();
 
 const cwd = input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
-const root = lib.mainRoot(cwd);
+const root = lib.projectRoot(cwd);
 const key = lib.sessionKey(input.session_id);
 const task = lib.findTask(root, key);
 if (lib.isClosed(task)) lib.allow();
@@ -25,7 +25,7 @@ const mine = key !== lib.NO_SESSION && !!own && own.name === task.name;
 // 不該被要求替別的 session 填下一步，它也沒有依據可填。
 // 判斷方式：對話紀錄的工具指令（"command" 欄位）跑過會寫任務的 log.js（--new、--set、--close 或紀錄行）。
 // 唯讀指令（--lessons、--show 等）與文字裡提到的 log.js 不算。讀不到紀錄就維持嚴格。
-const WRITES_TASK = /(^|\s)--(new|set|close)(?=[\s=]|$)|\s["']\[/;
+const WRITES_TASK = /(^|\s)--(new|set|close|snapshot|dirty-ok)(?=[\s=]|$)|\s["']\[/;
 function sessionTouchedTask() {
   const tp = input.transcript_path;
   if (!tp) return true;

@@ -9,7 +9,6 @@ const { STATE, check, done, runLog, mkRepo, ptrText, tfile, fieldOf } = require(
 console.log('\n[22] 完成門檻：設完成前機械檢查計畫版本、證據、審查');
 { // 獨立區塊：變數名不和前面段落衝突
 const ga = mkRepo('doit-gate-');
-fs.rmSync(path.join(ga, STATE, 'config.json'));
 const gFile = () => path.join(ga, STATE, 'tasks', ptrText('G', ga));
 const gText = () => fs.readFileSync(gFile(), 'utf8');
 const PV = ['--set', '計畫版本=1'];
@@ -44,13 +43,20 @@ gate('標準 5：major 標「→ 不採納：」冒號後空白被拒', [...PV, 
 gate('標準 5：major 標「→ 不採納：<理由>」通過', [...PV, EV, NF, '[審查 reviewer] [major] 命名不清 → 不採納：沿用既有命名'], [], null, true);
 // 標準 6
 const MJ = (s) => `[審查 reviewer] [major] ${s} → 要修`;
+const NRR = '[紀錄] 不重審：只動測試檔';
 gate('標準 6：一條「→ 要修」的 major 沒有修正行被拒，訊息含修正行格式', [...PV, EV, NF, MJ('a')], [], null, false, ['1 條待處理的 major', '[紀錄] 已修正 reviewer major：']);
-gate('標準 6：補一行 [紀錄] 已修正 reviewer major：… → … 後通過', [...PV, EV, NF, MJ('a')], [['[紀錄] 已修正 reviewer major：a → 改了 a.js']], null, true);
-gate('標準 6：兩條待處理只補一行仍被拒', [...PV, EV, NF, MJ('a'), MJ('b'), '[紀錄] 已修正 reviewer major：a → 改了'], [], null, false, ['2 條待處理的 major，只有 1 行修正紀錄']);
+gate('標準 6：有修正行但沒重審也沒記不重審 → 被拒', [...PV, EV, NF, MJ('a')], [['[紀錄] 已修正 reviewer major：a → 改了 a.js']], null, false, ['尚未重審', '[紀錄] 不重審：只動測試檔']);
+gate('標準 6：補修正行＋[紀錄] 不重審：只動測試檔 → 通過', [...PV, EV, NF, MJ('a')], [['[紀錄] 已修正 reviewer major：a → 改了 a.test.js', NRR]], null, true);
+gate('標準 6：兩條待處理只補一行仍被拒', [...PV, EV, NF, MJ('a'), MJ('b'), '[紀錄] 已修正 reviewer major：a → 改了', NRR], [], null, false, ['2 條待處理的 major，只有 1 行修正紀錄']);
 gate('標準 6：一條意見行寫「→ 已修正」、另一條「→ 要修」沒有修正行被拒（意見行不抵修正行）', [...PV, EV, NF, '[審查 reviewer] [major] a → 已修正：改了', MJ('b')], [], null, false, ['1 條待處理的 major，只有 0 行修正紀錄']);
-gate('標準 6：verifier 的修正行不抵 reviewer 的 major', [...PV, EV, NF, MJ('a'), '[紀錄] 已修正 verifier major：a → 改了'], [], null, false, ['[紀錄] 已修正 reviewer major：']);
-gate('標準 6：blocker 的修正行不抵 major', [...PV, EV, NF, MJ('a'), '[紀錄] 已修正 reviewer blocker：a → 改了'], [], null, false, ['[紀錄] 已修正 reviewer major：']);
-gate('標準 6：blocker「→ 要修」＋ blocker 修正行通過', [...PV, EV, NF, '[審查 reviewer] [blocker] a → 要修', '[紀錄] 已修正 reviewer blocker：a → 改了'], [], null, true);
+gate('標準 6：verifier 的修正行不抵 reviewer 的 major', [...PV, EV, NF, MJ('a'), '[紀錄] 已修正 verifier major：a → 改了', NRR], [], null, false, ['[紀錄] 已修正 reviewer major：']);
+gate('標準 6：blocker 的修正行不抵 major', [...PV, EV, NF, MJ('a'), '[紀錄] 已修正 reviewer blocker：a → 改了', NRR], [], null, false, ['[紀錄] 已修正 reviewer major：']);
+gate('標準 6：blocker「→ 要修」＋ blocker 修正行＋不重審通過', [...PV, EV, NF, '[審查 reviewer] [blocker] a → 要修', '[紀錄] 已修正 reviewer blocker：a → 改了', NRR], [], null, true);
+gate('M1：blocker 同行同時含「→ 已修正」與「→ 不採納」仍被拒', [...PV, EV, NF, '[審查 reviewer] [blocker] a → 已修正 → 不採納：x'], [], null, false, ['blocker 不能不採納']);
+gate('M1：宣告 [紀錄] 重審：reviewer 但未看到新結論行 → 被拒', [...PV, EV, NF, MJ('a'), '[紀錄] 已修正 reviewer major：a → 改了 a.js', '[紀錄] 重審：reviewer'], [], null, false, ['[紀錄] 重審', '尚未看到新的審查結論行']);
+gate('M1：宣告 [紀錄] 重審：reviewer 後補新一輪可合併結論 → 通過', [...PV, EV, NF, MJ('a'), '[紀錄] 已修正 reviewer major：a → 改了 a.js', '[紀錄] 重審：reviewer', '[審查 reviewer @def5678] 結論：可合併'], [], null, true);
+gate('M1：高風險宣告 [紀錄] 重審：verifier、reviewer 只重審 reviewer 漏 verifier → 被拒', ['--set', '等級=高', ...PV, EV, '[審查 verifier @abc1234] 結論：通過', NF, MJ('a'), '[紀錄] 已修正 reviewer major：a → 改了 a.js', '[紀錄] 重審：verifier、reviewer', '[審查 reviewer @def5678] 結論：可合併'], [], null, false, ['verifier 在最後一輪結論後有「[紀錄] 重審：…」']);
+gate('M1：高風險宣告 [紀錄] 重審：verifier、reviewer 兩邊都補新結論 → 通過', ['--set', '等級=高', ...PV, EV, '[審查 verifier @abc1234] 結論：通過', NF, MJ('a'), '[紀錄] 已修正 reviewer major：a → 改了 a.js', '[紀錄] 重審：verifier、reviewer', '[審查 verifier @def5678] 結論：通過', '[審查 reviewer @def5678] 結論：可合併'], [], null, true);
 // 標準 7
 gate('標準 7：結論「需修正」而沒有 blocker／major 行被拒，交使用者', [...PV, EV, NF], [], null, false, ['需修正', '沒有任何 blocker／major', '--set 狀態=待使用者']);
 gate('標準 7：「第 2 輪結論：未通過（…）」而沒有 blocker／major 行被拒', [...PV, EV, '[審查 reviewer @abc1234] 第 2 輪結論：未通過（還有問題）'], [], null, false, ['「未通過」']);
@@ -75,7 +81,7 @@ runLog(['--new', `g${++gN}`], ga, 'G');
 const g8Before = gText();
 const g8 = runLog(['--close', '完成', '[紀錄] 這行不該寫入'], ga, 'G');
 check('標準 8：被拒時逐項列出缺計畫版本、缺證據、缺 reviewer，各附解除方式', g8.code === 1 &&
-  ['計畫版本是 0', '--set 計畫版本=N', '缺證據', '缺 reviewer 的審查結論行', '--set 狀態=實作中 --set "下一步=…" 回階段 7'].every((s) => g8.err.includes(s)) &&
+  ['計畫版本是 0', '--set 計畫版本=N', '缺證據', '缺 reviewer 的審查結論行', '--set 狀態=待審查 --set "下一步=…" 回階段 7'].every((s) => g8.err.includes(s)) &&
   (g8.err.match(/^ {2}\d+\. /gm) || []).length === 3, g8.err);
 check('標準 8：訊息寫明這次帶的紀錄行沒有寫入、沒有跳過旗標，任務檔與呼叫前完全相同', g8.err.includes('這次帶的紀錄行沒有寫入') && g8.err.includes('沒有跳過旗標') && gText() === g8Before && !gText().includes('這行不該寫入'), g8.err);
 // P-005：照訊息的解除方式做真的能成功

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 'use strict';
-// SessionStart：列出所有 session 指標指向的未結束任務，讓 agent 知道可以 /doit:resume。
+// SessionStart：列出目前專案目錄所有 session 指標指向的未結束任務，讓 agent 知道可以 /doit:resume。
 
 const lib = require('./lib.js');
 
 const input = lib.readStdinJson();
 const cwd = input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
-const root = lib.mainRoot(cwd);
+const root = lib.projectRoot(cwd);
 if (!root) lib.allow();
 
 const tasks = lib.listOpenTasks(root);
@@ -16,6 +16,6 @@ if (!unique.length) lib.allow();
 
 lib.sessionContext(
   `[doit] 這個專案有未完成的工作流任務：\n` +
-  unique.map((t) => `- ${t.name}：狀態「${t.status || '?'}」，worktree「${t.worktree || '無（在主目錄）'}」\n`).join('') +
+  unique.map((t) => `- ${t.name}：狀態「${t.status || '?'}」\n`).join('') +
   `使用者輸入 /doit:resume 時依任務檔接續（別的 session 的任務要先接手），/doit:status 看狀態。`
 );
