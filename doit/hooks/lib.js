@@ -9,8 +9,7 @@ const { execFileSync } = require('child_process');
 // 狀態目錄放 repo 根目錄的 .doit/，不放 .claude/：Claude Code 把 .claude/ 視為敏感區，
 // 直接 Edit 會跳權限詢問。
 const WF_DIR = '.doit';
-const ACTIVE_FILE = 'ACTIVE';
-// 指標目錄不能叫 active：Windows／macOS 檔名不分大小寫，會和舊的 ACTIVE 檔撞名
+// 指標目錄不能叫 active：Windows／macOS 檔名不分大小寫，會和使用者 repo 裡可能殘留的舊指標檔撞名
 const SESSIONS_DIR = 'sessions';
 const NO_SESSION = 'nosession';
 // 全域教訓檔也不放 ~/.claude/（同樣是敏感區），改放 ~/.doit/
@@ -47,11 +46,10 @@ function normalize(p) {
   return String(p || '').replace(/\\/g, '/');
 }
 
-// 從 start 往上找到含 .doit/ACTIVE、.doit/sessions 或 .git 的目錄；找不到回 null
+// 從 start 往上找到含 .doit/sessions 或 .git 的目錄；找不到回 null
 function findProjectRoot(start) {
   let dir = path.resolve(start || process.cwd());
   for (;;) {
-    if (fs.existsSync(path.join(dir, WF_DIR, ACTIVE_FILE))) return dir;
     if (fs.existsSync(path.join(dir, WF_DIR, SESSIONS_DIR))) return dir;
     if (fs.existsSync(path.join(dir, '.git'))) return dir;
     const parent = path.dirname(dir);
@@ -128,16 +126,11 @@ function readPointer(root, key) {
   return readPointed(root, path.join(wfDir(root || ''), SESSIONS_DIR, sessionKey(key)));
 }
 
-// 舊格式：.doit/ACTIVE 指向的任務，對所有 session 生效
-function readLegacy(root) {
-  return readPointed(root, path.join(wfDir(root || ''), ACTIVE_FILE));
-}
-
 function isClosed(task) {
   return !task || CLOSED_STATUSES.includes(task.fields['狀態']);
 }
 
-// 任務 worktree 的絕對路徑；舊格式任務沒有 worktree 欄，回 ''
+// 任務 worktree 的絕對路徑；worktree 欄空白（任務在主目錄做）時回 ''
 function worktreeOf(root, task) {
   const w = task.fields['worktree'];
   return w ? path.resolve(root, w) : '';
@@ -148,15 +141,15 @@ function everImplemented(task) {
   return task.lines.some((l) => l.endsWith(`[紀錄] 狀態 → ${STATUS.IMPLEMENTING}`));
 }
 
-// 找任務的順序：自己 session 的未結束任務 → nosession 的 → 舊 ACTIVE 的（後兩種對所有 session 生效）。
-// 都沒有未結束的就回自己的或舊 ACTIVE 的已結束任務（交付後還要看得到），再沒有回 null。
+// 找任務的順序：自己 session 的未結束任務 → nosession 的未結束任務（對所有 session 生效）。
+// 都沒有未結束的就回自己的已結束任務（交付後還要看得到），再沒有回 null。
 function findTask(root, key) {
   if (!root) return null;
   const own = readPointer(root, key);
   if (!isClosed(own)) return own;
-  const legacy = readLegacy(root);
-  for (const t of [readPointer(root, NO_SESSION), legacy]) if (!isClosed(t)) return t;
-  return own || legacy;
+  const shared = readPointer(root, NO_SESSION);
+  if (!isClosed(shared)) return shared;
+  return own;
 }
 
 // 所有指向未結束任務的指標
@@ -268,9 +261,9 @@ function nowStamp() {
 }
 
 module.exports = {
-  WF_DIR, ACTIVE_FILE, SESSIONS_DIR, NO_SESSION, GLOBAL_LESSONS, STATUS, ALL_STATUSES, LOCKED_STATUSES, CLOSED_STATUSES, TIERS,
+  WF_DIR, SESSIONS_DIR, NO_SESSION, GLOBAL_LESSONS, STATUS, ALL_STATUSES, LOCKED_STATUSES, CLOSED_STATUSES, TIERS,
   readStdinJson, normalize, findProjectRoot, wfDir, parseFrontmatter,
-  realPath, mainRoot, sessionKey, readTask, readPointer, readLegacy, findTask, listOpenTasks,
+  realPath, mainRoot, sessionKey, readTask, readPointer, findTask, listOpenTasks,
   isClosed, worktreeOf, everImplemented, relReal, isUnderWfDir, isOutsideProject, QUOTED, stripShellLiterals,
   denyPreToolUse, allow, blockStop, sessionContext, nowStamp,
   SNAP_DIR, PENDING_FILE, snapDir, fileSig, readJson, writeJson,

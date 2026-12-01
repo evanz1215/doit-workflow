@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// 一個 session 一個任務、每個任務一個 worktree、舊格式相容、hooks 依 session 判斷（[14]–[20]）。
+// 一個 session 一個任務、每個任務一個 worktree、共用任務、hooks 依 session 判斷、殘留的 ACTIVE 不再被讀（[14]–[21]）。
 
 const fs = require('fs');
 const os = require('os');
@@ -176,68 +176,68 @@ const fOk = runLog(['--new', 'y'], fw, 'A');
 check('失敗後同 slug 可以重建', fOk.code === 0 && ptrText('A', fw) === tname('y') && hasBranch('doit/y', fw), fOk.err);
 fs.rmSync(fw, { recursive: true, force: true });
 
-console.log('\n[15] 舊格式相容：.doit/ACTIVE 指向沒有 worktree 欄的任務');
-const lg = mkRepo('doit-legacy-');
+console.log('\n[15] 沒有 worktree 的共用任務（nosession 指標）');
+const lg = mkRepo('doit-shared-');
 const oldTask = path.join(lg, STATE, 'tasks', 'old.md');
 fs.mkdirSync(path.dirname(oldTask), { recursive: true });
 fs.writeFileSync(oldTask, ['---', '狀態: 待批准', '等級: 中', '分支: 尚未建立', '下一步: 等批准', '---', '', '## 紀錄', '[2026-11-25 10:00:00] [紀錄] 任務建立', ''].join('\n'));
-const lgActive = path.join(lg, STATE, 'ACTIVE');
-fs.writeFileSync(lgActive, 'old.md\n');
-check('舊任務 hooks 照舊找得到（待批准 → guard-edit 擋）', denied(run(path.join(HOOKS, 'guard-edit.js'), { ...editEvent(path.join(lg, 'src', 'a.js')), cwd: lg }, lg)));
-// 舊格式任務對所有 session 生效，照改版前的規則：看主目錄、靠「分支尚未建立」判斷
+fs.mkdirSync(path.join(lg, STATE, 'sessions'), { recursive: true });
+fs.writeFileSync(path.join(lg, STATE, 'sessions', 'nosession'), 'old.md\n');
+check('共用任務 hooks 找得到（待批准 → guard-edit 擋）', denied(run(path.join(HOOKS, 'guard-edit.js'), { ...editEvent(path.join(lg, 'src', 'a.js')), cwd: lg }, lg)));
+// nosession 任務對所有 session 生效；沒有 worktree：看主目錄、靠「分支尚未建立」判斷
 // guard-dirty 只送 Post（沒有 tool_use_id、沒有快照）：當成退回路徑（看整個目錄）的回歸測試
 const lgEdit = (sid) => run(path.join(HOOKS, 'guard-edit.js'), editEvent(path.join(lg, 'src', 'a.js'), { cwd: lg, session_id: sid }), lg);
 const lgDirty = (sid, dir = lg) => run(path.join(HOOKS, 'guard-dirty.js'), { hook_event_name: 'PostToolUse', tool_name: 'Bash', cwd: dir, session_id: sid, tool_input: { command: 'x' }, tool_response: {} }, dir);
 const lgBlocked = (r) => (r.json || {}).decision === 'block';
 const lgCommit = (c, sid) => run(path.join(HOOKS, 'guard-commit.js'), bashEvent(c, { cwd: lg, session_id: sid }), lg);
-check('舊任務待批准：任何 session_id（X、Y）改主目錄檔都被擋', denied(lgEdit('X')) && denied(lgEdit('Y')) && denyMsg(lgEdit('X')).includes('old.md'), denyMsg(lgEdit('X')));
-check('舊任務待批准＋只有 .doit/ 下的變更 → guard-dirty 放行', allowed(lgDirty('X')));
+check('共用任務待批准：任何 session_id（X、Y）改主目錄檔都被擋', denied(lgEdit('X')) && denied(lgEdit('Y')) && denyMsg(lgEdit('X')).includes('old.md'), denyMsg(lgEdit('X')));
+check('共用任務待批准＋只有 .doit/ 下的變更 → guard-dirty 放行', allowed(lgDirty('X')));
 fs.writeFileSync(path.join(lg, 'README.md'), '# changed\n');
 const lgD1 = lgDirty('X');
-check('舊任務待批准＋分支尚未建立＋主目錄有變更 → guard-dirty block，訊息寫計畫還沒批准', lgBlocked(lgD1) && lgD1.json.reason.includes('README.md') && lgD1.json.reason.includes('計畫還沒批准'), lgD1.out);
+check('共用任務待批准＋分支尚未建立＋主目錄有變更 → guard-dirty block，訊息寫計畫還沒批准', lgBlocked(lgD1) && lgD1.json.reason.includes('README.md') && lgD1.json.reason.includes('計畫還沒批准'), lgD1.out);
 // 非 git 目錄：帶著同一份鎖定中的任務，git status 失敗 → 放行
 const ng = fs.mkdtempSync(path.join(os.tmpdir(), 'doit-nogit-'));
 fs.cpSync(path.join(lg, STATE), path.join(ng, STATE), { recursive: true });
 fs.writeFileSync(path.join(ng, 'a.js'), 'x\n');
-check('非 git 目錄（有鎖定的舊任務）→ guard-dirty 放行', allowed(lgDirty('X', ng)));
+check('非 git 目錄（有鎖定的共用任務）→ guard-dirty 放行', allowed(lgDirty('X', ng)));
 fs.rmSync(ng, { recursive: true, force: true });
 runLog(['--set', '狀態=已批准', '--set', '下一步=開分支'], lg);
-check('舊任務已批准＋分支尚未建立 edit 被擋，訊息含開分支', denied(lgEdit('X')) && denyMsg(lgEdit('X')).includes('開分支') && denyMsg(lgEdit('X')).includes('--set 分支='), denyMsg(lgEdit('X')));
+check('共用任務已批准＋分支尚未建立 edit 被擋，訊息含開分支', denied(lgEdit('X')) && denyMsg(lgEdit('X')).includes('開分支') && denyMsg(lgEdit('X')).includes('--set 分支='), denyMsg(lgEdit('X')));
 const lgD2 = lgDirty('X');
-check('舊任務已批准＋分支尚未建立＋有變更 → guard-dirty block，訊息寫已批准但還沒開分支', lgBlocked(lgD2) && lgD2.json.reason.includes('已批准但還沒開分支') && !lgD2.json.reason.includes('計畫還沒批准'), lgD2.out);
+check('共用任務已批准＋分支尚未建立＋有變更 → guard-dirty block，訊息寫已批准但還沒開分支', lgBlocked(lgD2) && lgD2.json.reason.includes('已批准但還沒開分支') && !lgD2.json.reason.includes('計畫還沒批准'), lgD2.out);
 runLog(['--set', '分支=feat/x'], lg);
-check('舊任務已批准＋有分支名：edit 放行、guard-dirty 放行', allowed(lgEdit('X')) && allowed(lgDirty('X')));
+check('共用任務已批准＋有分支名：edit 放行、guard-dirty 放行', allowed(lgEdit('X')) && allowed(lgDirty('X')));
 runLog(['--set', '狀態=待使用者', '--set', '下一步=等回答'], lg);
-check('舊任務分支已建立＋待使用者＋有變更 → guard-dirty 放行', allowed(lgDirty('X')));
+check('共用任務分支已建立＋待使用者＋有變更 → guard-dirty 放行', allowed(lgDirty('X')));
 runLog(['--set', '狀態=實作中', '--set', '下一步=做步驟 1'], lg);
-check('舊任務實作中：任何 session_id（X、Y）改主目錄檔都放行', allowed(lgEdit('X')) && allowed(lgEdit('Y')));
-check('舊任務不做 commit 目標檢查：主目錄不帶 -C 的 wip commit 放行，交付 commit 與 push 仍擋', allowed(lgCommit('git commit -m "wip: x"', 'X')) && denied(lgCommit('git commit -m "feat: x"', 'X')) && denied(lgCommit(`git -C "${lg}" push`, 'X')));
+check('共用任務實作中：任何 session_id（X、Y）改主目錄檔都放行', allowed(lgEdit('X')) && allowed(lgEdit('Y')));
+check('共用任務不做 commit 目標檢查：主目錄不帶 -C 的 wip commit 放行，交付 commit 與 push 仍擋', allowed(lgCommit('git commit -m "wip: x"', 'X')) && denied(lgCommit('git commit -m "feat: x"', 'X')) && denied(lgCommit(`git -C "${lg}" push`, 'X')));
 fs.writeFileSync(path.join(lg, 'README.md'), '# test\n');
 const lS =runLog(['--set', '下一步=legacy'], lg);
-check('只有舊 ACTIVE 時 --set 寫得進舊任務', lS.code === 0 && fieldOf(oldTask, '下一步') === 'legacy', lS.err);
+check('沒有 session id 的 --set 寫得進共用任務', lS.code === 0 && fieldOf(oldTask, '下一步') === 'legacy', lS.err);
 const lSA = runLog(['--set', '下一步=fromA'], lg, 'A');
-check('舊任務對所有 session 生效：沒有自己任務的 A --set 寫進舊任務、--show 顯示它', lSA.code === 0 && fieldOf(oldTask, '下一步') === 'fromA' && runLog(['--show'], lg, 'A').out.includes('檔案: .doit/tasks/old.md\n'), lSA.err);
+check('共用任務對所有 session 生效：沒有自己任務的 A --set 寫進共用任務、--show 顯示它', lSA.code === 0 && fieldOf(oldTask, '下一步') === 'fromA' && runLog(['--show'], lg, 'A').out.includes('檔案: .doit/tasks/old.md\n'), lSA.err);
 const lC = runLog(['--claim', 'old.md'], lg, 'A');
-check('舊格式任務不能接手', lC.code === 1 && lC.err.includes('不能接手') && ptrText('A', lg) === null, lC.err);
+check('共用任務不能接手', lC.code === 1 && lC.err.includes('不能接手') && ptrText('A', lg) === null, lC.err);
 const lN0 = runLog(['--new', 'n0'], lg);
-check('沒有 session id 的 --new 被舊任務擋', lN0.code === 1 && lN0.err.includes('已有進行中的任務 old.md') && !fs.existsSync(tfile('n0', lg)), lN0.err);
+check('沒有 session id 的 --new 被共用任務擋', lN0.code === 1 && lN0.err.includes('已有進行中的任務 old.md') && !fs.existsSync(tfile('n0', lg)), lN0.err);
 const lN1 = runLog(['--new', 'n1'], lg, 'A');
-check('舊任務存在時 A --new 仍成功，ACTIVE 檔與 sessions 目錄並存', lN1.code === 0 && fs.readFileSync(lgActive, 'utf8') === 'old.md\n' && ptrText('A', lg) === tname('n1') && git(['status', '--porcelain'], lg).stdout.trim() === '', lN1.err);
+check('共用任務存在時 A --new 仍成功，nosession 指標仍是 old.md、A 的指標是 n1', lN1.code === 0 && ptrText('nosession', lg) === 'old.md' && ptrText('A', lg) === tname('n1') && git(['status', '--porcelain'], lg).stdout.trim() === '', lN1.err);
 runLog(['--set', '下一步=mine'], lg, 'A');
 check('並存時 A 的 --set 作用在 A 自己的任務', field('n1', '下一步', lg) === 'mine' && fieldOf(oldTask, '下一步') === 'fromA');
-// 這時舊任務是實作中（主目錄放行）、A 的 n1 是探索中
+// 這時共用任務是實作中（主目錄放行）、A 的 n1 是探索中
 check('並存時 A 的 hook 作用在 A 自己的任務（探索中 → 改主目錄檔被擋，訊息是 n1）', denied(lgEdit('A')) && denyMsg(lgEdit('A')).includes(tname('n1')), denyMsg(lgEdit('A')));
-check('並存時沒有任務的 C 套用舊任務的規則（實作中 → 放行）', allowed(lgEdit('C')));
+check('並存時沒有任務的 C 套用共用任務的規則（實作中 → 放行）', allowed(lgEdit('C')));
 runLog(['--set', '狀態=待批准', '--set', '下一步=等批准'], lg);
-check('並存時舊任務改回待批准 → C 被擋（訊息是 old.md），A 仍照 n1', denied(lgEdit('C')) && denyMsg(lgEdit('C')).includes('old.md') && denyMsg(lgEdit('A')).includes(tname('n1')), denyMsg(lgEdit('C')));
+check('並存時共用任務改回待批准 → C 被擋（訊息是 old.md），A 仍照 n1', denied(lgEdit('C')) && denyMsg(lgEdit('C')).includes('old.md') && denyMsg(lgEdit('A')).includes(tname('n1')), denyMsg(lgEdit('C')));
 const lgStart = (run(path.join(HOOKS, 'session-start.js'), startEvent({ cwd: lg, session_id: 'C' }), lg).json || { hookSpecificOutput: {} }).hookSpecificOutput.additionalContext || '';
-check('session-start 同時列出舊任務與 A 的任務', lgStart.includes('old.md') && lgStart.includes(tname('n1')) && lgStart.includes(`.doit/worktrees/${day}-n1`), lgStart);
+check('session-start 同時列出共用任務與 A 的任務', lgStart.includes('old.md') && lgStart.includes(tname('n1')) && lgStart.includes(`.doit/worktrees/${day}-n1`), lgStart);
 closeDone(lg);
 const lR = runLog(['--set', '狀態=待審查', '--set', '下一步=修交付 commit 失敗'], lg);
-check('舊任務結束後仍可改回待審查', lR.code === 0 && fieldOf(oldTask, '狀態') === '待審查', lR.err);
+check('共用任務結束後仍可改回待審查', lR.code === 0 && fieldOf(oldTask, '狀態') === '待審查', lR.err);
 closeDone(lg);
 const lN2 = runLog(['--new', 'n2'], lg);
-check('沒有 CLAUDE_CODE_SESSION_ID 時 --new 建立 .doit/sessions/nosession', lN2.code === 0 && ptrText('nosession', lg) === tname('n2') && fs.existsSync(lgActive), lN2.err);
+check('沒有 CLAUDE_CODE_SESSION_ID 時 --new 把 .doit/sessions/nosession 改指 n2', lN2.code === 0 && ptrText('nosession', lg) === tname('n2'), lN2.err);
 check('nosession 任務（探索中）對任何 session_id 生效：Z 改主目錄檔被擋，訊息是 n2', denied(lgEdit('Z')) && denyMsg(lgEdit('Z')).includes(tname('n2')), denyMsg(lgEdit('Z')));
 check('nosession 任務：Z 的 wip commit 被擋（計畫尚未批准）', denied(lgCommit(`git -C "${wt('n2', lg)}" commit -m "wip: x"`, 'Z')));
 check('nosession 任務：有自己任務的 A 仍照自己的 n1', denyMsg(lgEdit('A')).includes(tname('n1')), denyMsg(lgEdit('A')));
@@ -248,7 +248,9 @@ check('nosession 任務「下一步」空：寫過任務的 Z 被擋、純問答
 // log.js 兩個缺口：--show 顯示已結束任務時也列可接手清單；沒有 session id 不能 --claim
 runLog(['--close', '中止', '[停止] 測試結束'], lg);
 const lShow = runLog(['--show'], lg, 'Q');
-check('舊 ACTIVE 與 nosession 都已結束時，新 session 的 --show 顯示舊任務並列出可接手的 n1', lShow.code === 0 && lShow.out.includes('檔案: .doit/tasks/old.md\n') && lShow.out.includes('--claim <任務檔名>') && lShow.out.includes(`${tname('n1')}（狀態「探索中」`), lShow.out + lShow.err);
+check('nosession 已結束時，沒有指標的新 session Q 的 --show 印「無進行中任務」並列出可接手的 n1', lShow.code === 0 && lShow.out.includes('無進行中任務') && !lShow.out.includes('檔案: ') && lShow.out.includes('--claim <任務檔名>') && lShow.out.includes(`${tname('n1')}（狀態「探索中」`), lShow.out + lShow.err);
+const lShowNo = runLog(['--show'], lg);
+check('沒有 session id 的 --show 顯示已結束的 n2 並列出可接手的 n1', lShowNo.code === 0 && lShowNo.out.includes(`檔案: .doit/tasks/${tname('n2')}\n`) && lShowNo.out.includes('--claim <任務檔名>') && lShowNo.out.includes(`${tname('n1')}（狀態「探索中」`), lShowNo.out + lShowNo.err);
 check('--show 顯示的任務未結束時不列可接手清單', !runLog(['--show'], lg, 'A').out.includes('--claim'));
 const lClaimNo = runLog(['--claim', tname('n1')], lg);
 check('沒有 session id 的 --claim 被拒，訊息含 CLAUDE_CODE_SESSION_ID，指標不變', lClaimNo.code === 1 && lClaimNo.err.includes('CLAUDE_CODE_SESSION_ID') && ptrText('A', lg) === tname('n1') && ptrText('nosession', lg) === tname('n2'), lClaimNo.err);
@@ -443,36 +445,44 @@ runLog(['--set', 'base=HEAD'], ob, 'A');
 const obE = runLog(['--new', 'e'], ob, 'E');
 check('佔用任務的 base 是 HEAD → 沿用主目錄目前的分支與 HEAD', obE.code === 0 && fieldOf(tfile('e', ob), 'base') === 'feat/a' && fieldOf(tfile('e', ob), '起始SHA') === obFeat, obE.out + obE.err);
 fs.rmSync(ob, { recursive: true, force: true });
-const ol = mkRepo('doit-occlegacy-');
-git(['branch', '-m', 'main'], ol);
-runLog(['--config', 'worktree=auto'], ol);
-const olMain = git(['rev-parse', 'main'], ol).stdout.trim();
-fs.mkdirSync(path.join(ol, STATE, 'tasks'), { recursive: true });
-fs.writeFileSync(path.join(ol, STATE, 'tasks', 'old.md'), ['---', '狀態: 實作中', '分支: feat/old', 'base: main', '下一步: 做', '---', '', '## 紀錄', ''].join('\n'));
-fs.writeFileSync(path.join(ol, STATE, 'ACTIVE'), 'old.md\n');
-git(['switch', '-q', '-c', 'feat/old'], ol);
-fs.writeFileSync(path.join(ol, 'README.md'), '# old\n');
-git(['commit', '-q', '-am', 'old'], ol);
-const olB = runLog(['--new', 'b'], ol, 'B');
-check('佔用任務是舊格式（.doit/ACTIVE）時同樣取它的 base：B 的 base main、起始SHA 是 main 的 sha',
-  olB.code === 0 && fieldOf(tfile('b', ol), 'base') === 'main' && fieldOf(tfile('b', ol), '起始SHA') === olMain && fs.existsSync(wt('b', ol)), olB.out + olB.err);
-fs.rmSync(ol, { recursive: true, force: true });
 
-console.log('\n[20] session-start：沒有 worktree 的任務分舊格式與新格式標示');
+console.log('\n[20] session-start：沒有 worktree 的任務標「無（在主目錄）」，同一個任務只列一次');
 const ss = mkRepo('doit-ssmain-');
 fs.rmSync(path.join(ss, STATE, 'config.json'));
 runLog(['--new', 'a'], ss, 'A');
-fs.writeFileSync(path.join(ss, STATE, 'tasks', 'old.md'), ['---', '狀態: 實作中', '分支: feat/old', 'base: main', '下一步: 做', '---', '', '## 紀錄', ''].join('\n'));
-fs.writeFileSync(path.join(ss, STATE, 'ACTIVE'), 'old.md\n');
 const ssCtx = () => (run(path.join(HOOKS, 'session-start.js'), startEvent({ cwd: ss, session_id: 'C' }), ss).json || { hookSpecificOutput: {} }).hookSpecificOutput.additionalContext || '';
 const ss1 = ssCtx();
-check('off 模式的新任務標「無（在主目錄）」、舊格式任務標「無（舊格式，在主目錄）」',
-  ss1.includes(`- ${tname('a')}：狀態「探索中」，worktree「無（在主目錄）」\n`) && ss1.includes('- old.md：狀態「實作中」，worktree「無（舊格式，在主目錄）」\n'), ss1);
-fs.writeFileSync(path.join(ss, STATE, 'ACTIVE'), `${tname('a')}\n`);
+check('off 模式的新任務標「無（在主目錄）」', ss1.includes(`- ${tname('a')}：狀態「探索中」，worktree「無（在主目錄）」\n`), ss1);
+// --claim 中斷時兩個指標會指向同一個任務
+fs.writeFileSync(ptr('B', ss), `${tname('a')}\n`);
 const ss2 = ssCtx();
-check('session 指標與 ACTIVE 指向同一個任務：只列一次，標舊格式',
-  ss2.split(`- ${tname('a')}：`).length === 2 && ss2.includes(`- ${tname('a')}：狀態「探索中」，worktree「無（舊格式，在主目錄）」\n`), ss2);
+check('兩個 sessions 指標（A、B）指向同一個任務：只列一次',
+  ss2.split(`- ${tname('a')}：`).length === 2 && ss2.includes(`- ${tname('a')}：狀態「探索中」，worktree「無（在主目錄）」\n`), ss2);
 fs.rmSync(ss, { recursive: true, force: true });
+
+console.log('\n[21] 殘留的 .doit/ACTIVE 不再被讀：沒有 sessions 指標時當成沒有任務');
+// worktree 用預設 off；ACTIVE 指向待批准任務，以前會鎖住主目錄
+const mkActiveOnly = (prefix) => {
+  const d = mkRepo(prefix);
+  fs.rmSync(path.join(d, STATE, 'config.json'));
+  fs.mkdirSync(path.join(d, STATE, 'tasks'), { recursive: true });
+  fs.writeFileSync(path.join(d, STATE, 'tasks', 'old.md'), ['---', '狀態: 待批准', '等級: 中', '分支: 尚未建立', '下一步: 等批准', '---', '', '## 紀錄', ''].join('\n'));
+  fs.writeFileSync(path.join(d, STATE, 'ACTIVE'), 'old.md\n');
+  return d;
+};
+const ac = mkActiveOnly('doit-actonly-');
+check('只有 ACTIVE（待批准）時 X 的 guard-edit 改主目錄 src/a.js 放行', allowed(run(path.join(HOOKS, 'guard-edit.js'), editEvent(path.join(ac, 'src', 'a.js'), { cwd: ac, session_id: 'X' }), ac)));
+const acShow = runLog(['--show'], ac, 'X');
+check('只有 ACTIVE 時 X 的 --show 印「無進行中任務」', acShow.code === 0 && acShow.out.includes('無進行中任務') && !acShow.out.includes('old.md'), acShow.out + acShow.err);
+const acStart = run(path.join(HOOKS, 'session-start.js'), startEvent({ cwd: ac, session_id: 'X' }), ac);
+check('只有 ACTIVE 時 session-start 沒有輸出任務清單', acStart.code === 0 && acStart.out.trim() === '', acStart.out);
+const acNew = runLog(['--new', 'x'], ac, 'X');
+check('只有 ACTIVE 時 off 模式 X 的 --new 成功（不算主目錄已佔用）', acNew.code === 0 && ptrText('X', ac) === tname('x') && fieldOf(tfile('x', ac), 'worktree') === '', acNew.out + acNew.err);
+fs.rmSync(ac, { recursive: true, force: true });
+const ac2 = mkActiveOnly('doit-actonly2-');
+const ac2New = runLog(['--new', 'y'], ac2);
+check('另一個只有 ACTIVE 的 off 模式 repo：沒有 session id 的 --new 成功', ac2New.code === 0 && ptrText('nosession', ac2) === tname('y'), ac2New.out + ac2New.err);
+fs.rmSync(ac2, { recursive: true, force: true });
 
 fs.rmSync(tmp, { recursive: true, force: true });
 

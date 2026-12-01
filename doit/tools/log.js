@@ -50,8 +50,8 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
   類型      feat | fix | refactor | test | perf | docs | chore
   計畫版本  整數
   批准      無 | v1「使用者原話」
-  分支      <分支名>（--new 建 worktree 時填；舊格式任務可能是「尚未建立」）
-  worktree  worktree 相對主目錄的路徑（--new 填，例如 .doit/worktrees/20261127-a；舊格式任務沒有這一欄）
+  分支      <分支名>（--new 建 worktree 時填；沒有 worktree 的任務是「尚未建立」，批准後開分支時改）
+  worktree  worktree 相對主目錄的路徑（--new 填，例如 .doit/worktrees/20261127-a；沒有 worktree 的任務空白）
   base      base 分支（--new 沒給時填主目錄目前的分支；主目錄被另一個未結束任務佔用而要建 worktree 時填那個任務的 base）
   起始SHA   worktree 的起點（--new 沒給時填主目錄的 HEAD；主目錄被佔用而要建 worktree 時填那個任務 base 的 HEAD）
   下一步    一句話，接續時第一件要做的事（Stop hook 檢查它不能為空）
@@ -608,7 +608,7 @@ function main() {
     const name = `${base}.md`;
     const taskPath = path.join(dir, 'tasks', name);
     if (fs.existsSync(taskPath)) die(`任務檔已存在：${name}`);
-    // 有 session id 的呼叫者只被自己的任務擋；共用任務（nosession、舊 ACTIVE）只擋沒有 session id 的
+    // 有 session id 的呼叫者只被自己的任務擋；共用任務（nosession）只擋沒有 session id 的
     const cur = SESSION === lib.NO_SESSION ? lib.findTask(root, SESSION) : lib.readPointer(root, SESSION);
     if (!lib.isClosed(cur)) die(`已有進行中的任務 ${cur.name}（狀態「${cur.fields['狀態']}」）。先接續它，或用 --close 完成|中止 結束後再 --new`);
 
@@ -620,8 +620,6 @@ function main() {
 
     // 主目錄一次只能 checkout 一個分支：已有未結束、沒有 worktree 的任務就算被佔用
     const occupied = lib.listOpenTasks(root).filter((p) => !p.worktree).map((p) => p.name);
-    const legacy = lib.readLegacy(root);
-    if (!lib.isClosed(legacy) && !legacy.fields['worktree']) occupied.push(legacy.name);
     const mode = readConfig(root).worktree;
     const useWt = mode === 'always' || (mode === 'auto' && occupied.length > 0);
     if (!useWt && occupied.length) die(`主目錄已有未結束的任務 ${occupied[0]}，設定 worktree=off 時一個專案一次只能有一個任務。先完成、中止或用 --claim 接手它；要同時做兩個任務就 --config worktree=auto，新任務會建在自己的 worktree`);
@@ -704,7 +702,7 @@ function main() {
     return;
   }
 
-  // 可接手：別的 session 的未結束任務；nosession 與舊格式任務對所有 session 生效，不用也不能接手
+  // 可接手：別的 session 的未結束任務；nosession 任務對所有 session 生效，不用也不能接手
   const claimable = () => lib.listOpenTasks(root).filter((p) => p.session !== lib.NO_SESSION && p.session !== SESSION);
 
   if (args.claim !== undefined) {
@@ -719,7 +717,7 @@ function main() {
     const holders = fs.existsSync(sessionsDir)
       ? fs.readdirSync(sessionsDir, { withFileTypes: true }).filter((e) => e.isFile() && lib.sessionKey(e.name) === e.name && fs.readFileSync(path.join(sessionsDir, e.name), 'utf8').trim() === name).map((e) => e.name)
       : [];
-    if (!holders.length || holders.includes(lib.NO_SESSION)) die(`${name} 是 ${lib.NO_SESSION} 或舊格式任務，對所有 session 生效，不能接手`);
+    if (!holders.length || holders.includes(lib.NO_SESSION)) die(`${name} 是 ${lib.NO_SESSION} 任務，對所有 session 生效，不能接手`);
     if (lib.isClosed(lib.readPointer(root, holders[0]))) die(`任務已結束，不能接手：${name}`);
     // 先寫自己的再刪別人的：中斷在中間時兩邊都擁有任務，重跑一次 --claim 會清掉
     try { fs.writeFileSync(path.join(sessionsDir, SESSION), name + '\n'); } catch (e) { die(`寫不了指標：${e.message}`); }
@@ -739,7 +737,7 @@ function main() {
       for (const [k, v] of Object.entries(task.fields)) process.stdout.write(`${k}: ${v}\n`);
       process.stdout.write(`檔案: ${lib.normalize(path.relative(root, task.taskPath))}\n`);
     }
-    // 顯示的任務已結束時也列：否則舊 ACTIVE 已結束的 repo 裡，新 session 永遠看不到可接手清單
+    // 顯示的是自己已結束的任務時也列：否則交付後的 session 看不到別的 session 可接手的任務
     const others = lib.isClosed(task) ? claimable() : [];
     if (others.length) process.stdout.write('其他 session 未結束、可用 --claim <任務檔名> 接手的任務：\n' + others.map((p) => `  ${p.name}（狀態「${p.status}」，worktree ${p.worktree || '無（在主目錄）'}）\n`).join(''));
     return;

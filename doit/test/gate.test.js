@@ -106,7 +106,7 @@ runLog(['--close', '中止'], ga, 'G');
 // 標準 11：沒有「計畫版本」「等級」欄的舊格式任務
 const gOld = path.join(ga, STATE, 'tasks', 'old.md');
 fs.writeFileSync(gOld, ['---', '狀態: 待審查', '分支: feat/old', '下一步: 收尾', '---', '', '## 紀錄', `[2026-11-25 10:00:00] ${EV}`, `[2026-11-25 10:01:00] ${RV}`, ''].join('\n'));
-fs.writeFileSync(path.join(ga, STATE, 'ACTIVE'), 'old.md\n');
+fs.writeFileSync(path.join(ga, STATE, 'sessions', 'nosession'), 'old.md\n');
 const gOldBefore = fs.readFileSync(gOld, 'utf8');
 const gOldR = runLog(['--close', '完成'], ga);
 check('標準 11：沒有計畫版本、等級欄的舊格式任務設完成被拒（含「計畫版本」），檔案不變', gOldR.code === 1 && gOldR.err.includes('計畫版本') && fs.readFileSync(gOld, 'utf8') === gOldBefore, gOldR.err);

@@ -28,7 +28,8 @@ const timingTask = [
 fs.writeFileSync(path.join(tt, STATE, 'tasks', 't1.md'), timingTask);
 fs.writeFileSync(path.join(tt, STATE, 'archive', 'old', 't0.md'), timingTask);
 fs.writeFileSync(path.join(tt, STATE, 'archive', 'old', 'notes.md'), '# 不是任務檔\n');
-fs.writeFileSync(path.join(tt, STATE, 'ACTIVE'), 't1.md\n');
+fs.mkdirSync(path.join(tt, STATE, 'sessions'), { recursive: true });
+fs.writeFileSync(path.join(tt, STATE, 'sessions', 'nosession'), 't1.md\n');
 const tm = runLog(['--timing'], tt);
 check('--timing 算出總時間與 agent／等使用者', tm.code === 0 && /總 20m00s（agent 17m00s、等使用者 3m00s）/.test(tm.out), tm.out + tm.err);
 check('--timing 各階段（秒數正確、等使用者加 *、不列完成）', /探索中 6m00s \| 待批准 3m00s\* \| 實作中 5m00s \| 待審查 6m00s（/.test(tm.out) && !/完成 /.test(tm.out), tm.out);
@@ -64,7 +65,8 @@ fs.writeFileSync(path.join(tw, STATE, 'tasks', 'only-wait.md'), [
 const two = runLog(['--timing', '--all'], tw);
 check('--timing --all 沒有 agent 時間時印（無 agent 時間）且沒有 NaN', two.code === 0 && /各階段由多到少：（無 agent 時間）\n/.test(two.out) && !/NaN/.test(two.out), two.out + two.err);
 fs.rmSync(tw, { recursive: true, force: true });
-fs.rmSync(path.join(tt, STATE, 'ACTIVE'));
+// 只刪指標、留 sessions 目錄當根目錄標記：下面的「沒有任務時失敗」才是因為沒有任務
+fs.rmSync(path.join(tt, STATE, 'sessions', 'nosession'));
 const help = runLog(['--help'], tt);
 const timingHelpLine = help.out.split(/\r?\n/).find((l) => l.includes('--timing [--all]')) || '';
 check('--help 的 --timing [--all] 行寫明 archive 是使用者手動搬入、不會自動寫入', /手動搬入/.test(timingHelpLine) && /不會自動寫入/.test(timingHelpLine), timingHelpLine);

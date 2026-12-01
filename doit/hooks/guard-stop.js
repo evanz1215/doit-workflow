@@ -3,7 +3,7 @@
 // Stop
 // 硬規則 3：有進行中的任務時，離開前必須更新「下一步」。
 // 只看這個 session 的任務：自己指標指到的任務直接擋；
-// nosession 與舊格式任務對所有 session 生效，只在這個 session 用 log.js 寫過任務時才擋（見 sessionTouchedTask）。
+// nosession 任務對所有 session 生效，只在這個 session 用 log.js 寫過任務時才擋（見 sessionTouchedTask）。
 
 const fs = require('fs');
 const path = require('path');

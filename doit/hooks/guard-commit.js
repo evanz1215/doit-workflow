@@ -109,7 +109,7 @@ if (found.push || found.merge) {
   );
 }
 
-// commit 的目標目錄算法同 git：從 cwd 起逐個 -C 解析。舊格式任務（沒有 worktree 欄）不檢查。
+// commit 的目標目錄算法同 git：從 cwd 起逐個 -C 解析。沒有 worktree 的任務（worktree 欄空白）不檢查。
 const wtAbs = lib.worktreeOf(root, task);
 if (wtAbs) {
   for (const dirs of found.commitDirs) {
