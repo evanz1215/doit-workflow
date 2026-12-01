@@ -49,7 +49,7 @@ QA 回報：$ARGUMENTS
 
 1. **既有測試或指令**：有測試涵蓋這條路徑，或能用一條指令（CLI、curl 打本機、執行函式）觸發。
 2. **暫時腳本或測試**：在專案目錄外的暫存目錄寫一個最小腳本呼叫出錯的函式。
-3. **瀏覽器實際操作**：UI 問題照 `${CLAUDE_PLUGIN_ROOT}/skills/go/references/ui-verify.md`「階段 6：怎麼驗」的做法起 dev server、照 QA 的步驟操作、讀實際文字與 console error。自己起的 server 自己停。
+3. **瀏覽器實際操作**：UI 問題照 `${CLAUDE_PLUGIN_ROOT}/skills/go/references/ui-verify.md`（Read 被權限擋下時用 `node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --ref ui-verify`）「階段 6：怎麼驗」的做法起 dev server、照 QA 的步驟操作、讀實際文字與 console error。自己起的 server 自己停。
 4. 都不行（桌面應用、需要真實帳號、依賴拿不到的服務、只在 QA 環境的資料才會發生）：不硬試。
 
 結果只有三種，照實寫：
@@ -82,7 +82,7 @@ QA 回報：$ARGUMENTS
 ### 6. 修法與驗證方法
 
 - **修法**：改哪些檔案的哪些函式、怎麼改，並列出這些函式的呼叫者（修了會影響誰）。確實有兩種以上合理做法、而且選擇影響結構、資料格式、相容性或效能時才比較，2～3 個，推薦一個；只有一種就不硬湊。不貼大段程式碼。
-- **預估等級**：照 `${CLAUDE_PLUGIN_ROOT}/skills/go/references/tiering.md` 判斷，只是預估，正式定級由 `/doit:go` 決定。
+- **預估等級**：照 `${CLAUDE_PLUGIN_ROOT}/skills/go/references/tiering.md`（Read 被權限擋下時用 `node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --ref tiering`）判斷，只是預估，正式定級由 `/doit:go` 決定。
 - **驗證方法**三項都要寫：
   1. **回歸測試**：把重現步驟寫成一個測試，寫明放在哪個測試檔、斷言比對什麼具體值。要求是修之前會失敗、修之後通過。專案沒有測試架構時寫明改用哪條指令實跑。
   2. **QA 重測步驟**：給 QA 照做的步驟，網址或畫面、操作、預期看到的具體文字或狀態都要有。

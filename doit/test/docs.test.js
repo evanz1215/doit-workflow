@@ -16,7 +16,7 @@ const help = runLog(['--help'], tmp);
 check('--help 成功且列出用法、plan-critic、verifier、下一步清空規則',
   help.code === 0 && /用法/.test(help.out) && /plan-critic/.test(help.out) && /verifier/.test(help.out) && /下一步會被清空/.test(help.out));
 const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
-check('plugin.json 版號格式正確（0.2.34）', pkg.version === '0.2.34', pkg.version);
+check('plugin.json 版號格式正確（0.2.35）', pkg.version === '0.2.35', pkg.version);
 
 console.log('\n[2] agents 結構與權限契約');
 for (const agent of ['reviewer', 'plan-critic', 'verifier']) {
@@ -82,6 +82,7 @@ const pluginMds = walkMd(PLUGIN);
 const bannedInPlugin = [
   ['/doit:doit', '殘留舊指令 /doit:doit'],
   ['在 reviewer 之前', '殘留舊串行審查說法'],
+  ['在 reviewer 前', '殘留舊串行審查說法'],
   ['先 `doit:verifier` 再 `doit:reviewer`', '殘留舊串行審查說法'],
   ['verifier（實跑）→ reviewer', '殘留舊串行審查說法'],
   ['才呼叫 reviewer', '殘留舊串行審查說法'],

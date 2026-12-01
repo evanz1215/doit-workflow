@@ -32,7 +32,7 @@ disable-model-invocation: true
    - 第 1 題 header `commit`：「完成任務時要不要做 commit？目前是 <目前值>。」選項 `on`、`off`。
    - 第 2 題 header `pr`：「完成後要不要 push 並開 PR？目前是 <目前值>。」選項 `on`（註明需 `commit=on`）、`off`。
    - 第 3 題 header `implementer`：「中風險任務的實作要不要派 implementer subagent？目前是 <目前值>。」選項 `medium`、`high`。
-   - 第 4 題 header `模型`：「implementer 要用哪個模型？目前是 <目前值>。」第一個選項 `維持目前（<目前值>）`，後三個從 `inherit`、`opus`、`sonnet`、`haiku` 挑不等於目前值的前三個（要 `fable` 由使用者在 Other 輸入）。
+   - 第 4 題 header `模型`：「implementer 要用哪個模型？目前是 <目前值>。」第一個選項 `<目前值>（目前）`，後三個從 `inherit`、`opus`、`sonnet`、`haiku` 挑不等於目前值的前三個（要 `fable` 由使用者在 Other 輸入）。
    拿到答案後，只把有變動的項目照第 2 步寫入；都沒變就不寫檔直接回報。`commit=off` 且 `pr=on` 時不寫入並請使用者重選。沒有 `AskUserQuestion` 工具（如 headless）時改用文字請使用者回覆。
 4. 回報：
 

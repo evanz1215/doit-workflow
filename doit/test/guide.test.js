@@ -32,8 +32,8 @@ const preLow = runLog(['--guide', 'preflight'], repo, 'G');
 check('preflight 含工作目錄乾淨與基準檢查', preLow.code === 0 && preLow.out.includes('工作目錄乾淨') && preLow.out.includes('基準產物'), preLow.out);
 
 const implLow = runLog(['--guide', 'implement'], repo, 'G');
-check('低風險 implement 只給主 context 四拍，不含派 implementer 與平行派工',
-  implLow.code === 0 && implLow.out.includes('主 context 自己做四拍') && !implLow.out.includes('## 平行派工'), implLow.out);
+check('低風險 implement 只給主 context 四拍，不含派 implementer、平行派工與審查修正',
+  implLow.code === 0 && implLow.out.includes('主 context 自己做四拍') && !implLow.out.includes('## 平行派工') && !implLow.out.includes('## 審查後的修正'), implLow.out);
 
 const delOn = runLog(['--guide', 'delivery'], repo, 'G');
 check('commit=on + pr=off 的 delivery 不含 commit=off 與 gh pr create',
@@ -72,6 +72,18 @@ check('高風險改已批准：自動輸出 --guide implement 指引',
 const toRevHigh = runLog(['--set', '狀態=待審查', '--set', '下一步=等審查'], repo, 'G');
 check('高風險改待審查：自動輸出 --guide review 指引',
   toRevHigh.code === 0 && toRevHigh.out.includes('--guide review'), toRevHigh.out);
+runLog(['--close', '中止'], repo, 'G');
+
+// 情境 3：implementer=high + 中風險（use_implementer=off 但仍需審查修正指引）
+runLog(['--config', 'implementer=high'], repo);
+runLog(['--new', 'med-task', '--set', '等級=中', '--set', '下一步=探索'], repo, 'G');
+const implMedHigh = runLog(['--guide', 'implement'], repo, 'G');
+check('implementer=high 的中風險仍保留「審查後的修正」且切換為主 context 直接修正',
+  implMedHigh.code === 0 &&
+  implMedHigh.out.includes('主 context 自己做四拍') &&
+  implMedHigh.out.includes('## 審查後的修正') &&
+  implMedHigh.out.includes('主 context 直接修正') &&
+  !implMedHigh.out.includes('合併去重派工'), implMedHigh.out);
 
 fs.rmSync(repo, { recursive: true, force: true });
 done();
