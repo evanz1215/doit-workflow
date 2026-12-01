@@ -57,7 +57,7 @@ prompt 只包含以下內容，**不包含對話、探索過程、你的推理�
 請以繁體中文回覆，依你的輸出格式回報。
 ```
 
-「專案路徑」填任務的 worktree 絕對路徑（主目錄加任務檔的「worktree」欄）：implementer 只認這個路徑，填成主目錄它會改錯地方並被 hook 擋下。這份檔案裡的 `<worktree>` 都指這個絕對路徑；沒有 worktree 的任務（`worktree` 欄空白，含舊格式任務）換成主目錄。
+「專案路徑」填任務的 worktree 絕對路徑（主目錄加任務檔的「worktree」欄）：implementer 只認這個路徑，填成主目錄它會改錯地方並被 hook 擋下。這份檔案裡的 `<worktree>` 都指這個絕對路徑；沒有 worktree 的任務（`worktree` 欄空白）換成主目錄。
 
 「前面步驟的產出」只寫結果（例如「`src/page.js` 匯出 `parsePage(str)`，回傳 `{page, size}`，非法輸入丟 `RangeError`」），不寫怎麼做出來的。
 

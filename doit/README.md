@@ -38,7 +38,7 @@
 - 不同 session 可以各自開任務，互不影響。
 - 有 worktree 的任務做完，doit 不會自動刪 worktree。交付卡片會附 `git merge <分支>`（在主目錄執行）與 `git worktree remove <路徑>`，由使用者自己執行。
 - `/clear` 或重開 session 後 session id 會換新，用 `/doit:resume` 接手原本的任務；接手之前新 session 不受 hooks 限制，只有開 session 時的提示。
-- 0.2.22 以前建立、由 `.doit/ACTIVE` 指向的舊任務照舊規則做完（對所有 session 生效、在主目錄的分支上做）。退回舊版前要注意的事見 repo 根目錄 `README.md` 的「回退到舊版」。
+- 0.2.29 起不再讀 `.doit/ACTIVE`（0.2.22 以前的指標格式）。升級前與退回舊版前要注意的事見 repo 根目錄 `README.md` 的「回退到舊版」。
 
 ## 需求
 

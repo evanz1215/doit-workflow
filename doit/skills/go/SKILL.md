@@ -37,7 +37,7 @@ hooks 只管擁有任務的 session：沒有任務的 session 改主目錄的檔
 - **要不要建 worktree 看設定 `worktree`**（`/doit:init`）：`off`（預設）不建；`auto` 只有主目錄已被另一個未結束任務佔用時才建；`always` 每個任務都建。`off` 時主目錄已有未結束任務，`--new` 會被拒（一個專案一次一個任務）。
 - **有 worktree 的任務**：`log.js --new` 一併建 worktree（`.doit/worktrees/<日期>-<slug>`）與分支（`<類型>/<slug>`），寫進任務檔的 `worktree` 與 `分支` 欄。改檔、跑測試、commit 都在 worktree 裡做，主目錄不動。
 - `.doit/` 只在主目錄，worktree 裡沒有。log.js 在主目錄或 worktree 裡執行結果相同，都讀寫主目錄那一份。
-- **沒有 worktree 的任務**（`worktree` 欄空白，包含 `.doit/ACTIVE` 指向的舊格式任務）：在主目錄的分支上做。`分支` 欄是「尚未建立」，批准後要先開分支，並在同一次 log.js 呼叫 `--set 分支=<名稱> --set 狀態=實作中 --set "下一步=步驟 1：<這一步做什麼>"`。下面寫到 worktree 的地方一律換成主目錄、git 指令不帶 `-C` 也可以；階段 0 的主目錄必須乾淨（見階段 0）。有自己 session 指標的任務只管這個 session；舊格式任務對所有 session 生效。
+- **沒有 worktree 的任務**（`worktree` 欄空白）：在主目錄的分支上做。`分支` 欄是「尚未建立」，批准後要先開分支，並在同一次 log.js 呼叫 `--set 分支=<名稱> --set 狀態=實作中 --set "下一步=步驟 1：<這一步做什麼>"`。下面寫到 worktree 的地方一律換成主目錄、git 指令不帶 `-C` 也可以；階段 0 的主目錄必須乾淨（見階段 0）。有自己 session 指標的任務只管這個 session；沒有 session id 時建的任務，指標是 `.doit/sessions/nosession`，對所有 session 生效。
 - **頂端欄位與紀錄行一律用 log.js 寫**（有格式驗證、自動時間戳、自動插到「## 紀錄」小節）。
 - **其餘小節直接用 Edit 寫**：填「需求原文」「基準檢查」「影響範圍」三節的內容，以及在檔尾追加 `## 計畫 vN`。不要用 node -e、`cat >>` heredoc 或其他 shell 腳本改任務檔：長段含反引號與表格的 Markdown 會被 Bash 工具的解析器拒跑。
 - 不確定用法時 `node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --help`。
@@ -176,7 +176,7 @@ Claude Code 會在執行前靜態檢查 Bash 指令，複合指令常被擋下�
    - **都沒有**：沒有可接續的任務。
 
    接著跑 `log.js --config` 重新讀設定（使用者可能在中斷期間改過）。
-2. 對任務的 worktree 檢查（絕對路徑是主目錄加「worktree」欄）：worktree 目錄存在（`git worktree list`）；`git -C <worktree> branch --show-current` 等於「分支」欄；「起始SHA」是 worktree HEAD 的祖先（`git -C <worktree> merge-base --is-ancestor <sha> HEAD`）；`git -C <worktree> status --porcelain` 與最後幾行紀錄相符。沒有 worktree 的任務（`worktree` 欄空白，含舊格式任務）照舊在主目錄檢查：目前分支等於「分支」欄，「尚未建立」則應在 base 上。
+2. 對任務的 worktree 檢查（絕對路徑是主目錄加「worktree」欄）：worktree 目錄存在（`git worktree list`）；`git -C <worktree> branch --show-current` 等於「分支」欄；「起始SHA」是 worktree HEAD 的祖先（`git -C <worktree> merge-base --is-ancestor <sha> HEAD`）；`git -C <worktree> status --porcelain` 與最後幾行紀錄相符。沒有 worktree 的任務（`worktree` 欄空白）在主目錄檢查：目前分支等於「分支」欄，「尚未建立」則應在 base 上。
    - **差異能用計畫解釋就繼續**：未 commit 的檔案正好是「下一步」那一步「改哪些檔案」欄的檔案、或紀錄說要做的 wip commit 已存在，這是中斷在四拍之間的正常現象。`commit=off` 時沒有 wip commit，只對照紀錄與 worktree：已記 `[完成]` 的步驟，它的檔案修改應該都還在 worktree。記一行 `[紀錄] 接續核對：…` 說明判斷，從對應的那一拍繼續（通常是第 2 拍：驗證）。「下一步」寫著「（平行）」時，未 commit 檔案都在這批各步清單的聯集內，處理見 `references/implement.md`「接續」。
    - **其他差異問使用者**：worktree 不見了、改到計畫外的檔案、分支不對、起始 SHA 不是祖先、紀錄說已 commit 但 git log 沒有。列出差異，`--set 狀態=待使用者 --set "下一步=使用者決定如何處理接續時的差異"`，不自動修。
    - **狀態「待審查」且任務檔有 `[紀錄] 修正前快照` 行**：照 `references/review.md`「中斷後接續」判斷，不用這裡以 `git status` 對照紀錄的規則（`commit=on` 時審查修正也不 commit，對照紀錄必然有差異）。

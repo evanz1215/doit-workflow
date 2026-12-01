@@ -286,9 +286,9 @@ textCheck('硬規則：實作中、待審查只能改 worktree；commit 必須�
 check('硬規則 2 寫明 git commit 必須做在任務的 worktree', rule2Line.includes('必須做在任務的 worktree（`git -C <worktree 絕對路徑> commit …`）'), rule2Line);
 textCheck('任務檔與指標：.doit/sessions/<session id>、.doit/ 只在主目錄、worktree 與分支由 --new 建', namedSec(skillText, '任務檔與寫入工具'),
   ['主目錄的 `.doit/tasks/<日期>-<slug>.md`', '`.doit/sessions/<session id>`', '`.doit/` 只在主目錄，worktree 裡沒有', '都讀寫主目錄那一份', '`.doit/worktrees/<日期>-<slug>`', '分支（`<類型>/<slug>`）']);
-textCheck('plan-format 任務檔結構：有 worktree 欄、分支由 --new 填、指標是 sessions、舊格式相容一句', planFmt,
-  ['\n分支: <類型>/<slug>\nworktree: .doit/worktrees/<日期>-<slug>\n', '`.doit/sessions/<session id>`', '由 `log.js --new` 建立時填', '相對主目錄的路徑', '設定 `worktree=off`（預設），或 `auto` 而主目錄沒被佔用時，`--new` 不建 worktree，`worktree` 欄空白、`分支: 尚未建立`', '`.doit/ACTIVE` 指向、沒有 `worktree` 欄的舊格式任務也照這個規則做完，差別是它對所有 session 生效'],
-  ['分支: 尚未建立 |']);
+textCheck('plan-format 任務檔結構：有 worktree 欄、分支由 --new 填、指標是 sessions、不再提 .doit/ACTIVE', planFmt,
+  ['\n分支: <類型>/<slug>\nworktree: .doit/worktrees/<日期>-<slug>\n', '`.doit/sessions/<session id>`', '由 `log.js --new` 建立時填', '相對主目錄的路徑', '設定 `worktree=off`（預設），或 `auto` 而主目錄沒被佔用時，`--new` 不建 worktree，`worktree` 欄空白、`分支: 尚未建立`'],
+  ['分支: 尚未建立 |', '.doit/ACTIVE']);
 textCheck('Bash 指令寫法：不依賴 cd、worktree 路徑絕對路徑、git 一律 -C、cd && 是唯一例外', namedSec(skillText, 'Bash 指令寫法'),
   ['依環境而異（互動式會、headless 不會）', 'worktree 路徑一律寫絕對路徑', '**git 指令一律 `git -C <worktree 絕對路徑> …`**，含 `git add`、`git status`、`git diff`、`git commit`', '`cd <worktree 絕對路徑> && <指令>` 一條', '「一次呼叫只跑一條指令」的唯一例外', 'Read／Edit／Write 用 worktree 裡的絕對路徑'],
   ['`cd` 不會留']);
@@ -345,10 +345,10 @@ textCheck('implement.md：範圍核對與 wip commit 帶 git -C <worktree>，不
 check('review.md 不再寫工作目錄，審查 sha 從 worktree 取', !reviewText.includes('工作目錄') && reviewText.includes('`git -C <worktree 絕對路徑> rev-parse --short HEAD`'));
 const claimRules = ['只有一個就直接 `log.js --claim <任務檔名>` 接手', '已從別的 session 接手，原 session 不再受限', '有多個就列出來'];
 textCheck('go「接續」：自己沒有任務時先 --show 再 --claim（單一直接接手、多個才問），檢查改成對 worktree', namedSec(skillText, '接續'),
-  [...claimRules, '`git worktree list`', '`git -C <worktree> branch --show-current` 等於「分支」欄', '`git -C <worktree> merge-base --is-ancestor <sha> HEAD`', '`git -C <worktree> status --porcelain`', 'worktree 不見了', '沒有 worktree 的任務（`worktree` 欄空白，含舊格式任務）照舊在主目錄檢查'],
+  [...claimRules, '`git worktree list`', '`git -C <worktree> branch --show-current` 等於「分支」欄', '`git -C <worktree> merge-base --is-ancestor <sha> HEAD`', '`git -C <worktree> status --porcelain`', 'worktree 不見了', '沒有 worktree 的任務（`worktree` 欄空白）在主目錄檢查'],
   ['工作目錄']);
-textCheck('plan-format「接續檢查」：--claim 規則與 worktree 檢查，舊格式照舊', namedSec(planFmt, '接續檢查'),
-  [...claimRules, '`git worktree list`', '`git -C <worktree> branch --show-current`', '`git -C <worktree> merge-base --is-ancestor <起始SHA> HEAD`', '`git -C <worktree> status --porcelain`', '不見了算差異，問使用者', '沒有 worktree 的任務（`worktree` 欄空白，含舊格式任務）'],
+textCheck('plan-format「接續檢查」：--claim 規則與 worktree 檢查，沒有 worktree 的任務在主目錄', namedSec(planFmt, '接續檢查'),
+  [...claimRules, '`git worktree list`', '`git -C <worktree> branch --show-current`', '`git -C <worktree> merge-base --is-ancestor <起始SHA> HEAD`', '`git -C <worktree> status --porcelain`', '不見了算差異，問使用者', '沒有 worktree 的任務（`worktree` 欄空白）：第 3 到 5 項在主目錄做'],
   ['`git status --porcelain`', '`git branch --show-current`']);
 const resumeText = fs.readFileSync(path.join(PLUGIN, 'skills', 'resume', 'SKILL.md'), 'utf8');
 textCheck('resume：只有一個可接手就直接 --claim 並說明，多個才問，都沒有才說沒有可接續', resumeText,
@@ -362,9 +362,12 @@ check('abort 的 --claim 寫在 --close 中止 之前', abortText.indexOf('--cla
 const uiText = fs.readFileSync(path.join(PLUGIN, 'skills', 'go', 'references', 'ui-verify.md'), 'utf8');
 textCheck('ui-verify：dev server 從 worktree 起，收尾指 worktree', uiText, ['dev server 要從任務的 worktree 起', '`cd <worktree 絕對路徑> && <指令>`', '不留在任務的 worktree 裡變成計畫外變更'], ['工作目錄']);
 check('explain、plan、retro 改成不動 .doit/sessions/', [explainText, planText, retroText].every((t) => t.includes('`.doit/sessions/`') && !t.includes('.doit/ACTIVE')));
-const legacyLines = ['skills', 'agents'].flatMap((d) => walkMd(path.join(PLUGIN, d))).flatMap((f) => fs.readFileSync(f, 'utf8').split(/\r?\n/)
-  .map((l, i) => [l, `${path.relative(PLUGIN, f)}:${i + 1}`]).filter(([l]) => l.includes('尚未建立') || l.includes('.doit/ACTIVE')));
-check('doit/skills、doit/agents 下的「尚未建立」與 .doit/ACTIVE 只出現在舊格式相容說明', legacyLines.length > 0 && legacyLines.every(([l]) => l.includes('舊格式')), legacyLines.filter(([l]) => !l.includes('舊格式')).map(([, at]) => at).join(', '));
+const mdLines = ['skills', 'agents'].flatMap((d) => walkMd(path.join(PLUGIN, d))).flatMap((f) => fs.readFileSync(f, 'utf8').split(/\r?\n/)
+  .map((l, i) => [l, `${path.relative(PLUGIN, f)}:${i + 1}`]));
+const legacyLines = mdLines.filter(([l]) => l.includes('.doit/ACTIVE') || l.includes('舊格式任務'));
+check('doit/skills、doit/agents 下沒有 .doit/ACTIVE 與「舊格式任務」', legacyLines.length === 0, legacyLines.map(([, at]) => at).join(', '));
+const notYetLines = mdLines.filter(([l]) => l.includes('尚未建立'));
+check('doit/skills、doit/agents 下的「尚未建立」都在沒有 worktree 的任務的說明裡', notYetLines.length > 0 && notYetLines.every(([l]) => l.includes('沒有 worktree 的任務')), notYetLines.filter(([l]) => !l.includes('沒有 worktree 的任務')).map(([, at]) => at).join(', '));
 
 console.log('\n[10c] 文件與版號對齊 worktree 與多 session');
 const rootReadme = rootReadmeLines.join('\n');
@@ -372,8 +375,9 @@ const pluginReadme = fs.readFileSync(path.join(PLUGIN, 'README.md'), 'utf8');
 const subSec = (t, title) => (t.split(new RegExp(`^### ${title}`, 'm'))[1] || '').split(/^##+ /m)[0];
 const limits = (rootReadme.split('剩餘限制：')[1] || '').split('```')[0];
 const oldHookText = ['已批准但未開分支', '分支尚未建立', '工作目錄要乾淨', '有未完成任務時提示'];
-textCheck('根 README「回退到舊版」：舊 hooks 只讀 .doit/ACTIVE 全部放行、資料不遺失、退版前後與升級各怎麼做', subSec(rootReadme, '回退到舊版'),
-  ['只讀 `.doit/ACTIVE`', '會被當成不存在，hooks 全部放行', '不會遺失', '先把未結束任務做完或中止', '`git worktree remove <路徑>` 後在主目錄 checkout 該分支，把任務檔名寫進 `.doit/ACTIVE`', '照舊規則做完（對所有 session 生效、在主目錄的分支上做）']);
+textCheck('根 README「回退到舊版」：舊 hooks 只讀 .doit/ACTIVE 全部放行、資料不遺失、退版前後怎麼做、0.2.29 起不再讀 .doit/ACTIVE', subSec(rootReadme, '回退到舊版'),
+  ['只讀 `.doit/ACTIVE`', '會被當成不存在，hooks 全部放行', '不會遺失', '先把未結束任務做完或中止', '`git worktree remove <路徑>` 後在主目錄 checkout 該分支，把任務檔名寫進 `.doit/ACTIVE`', '0.2.29 起不再讀 `.doit/ACTIVE`', '升級前先把它指向的未結束任務做完，否則升級後 hooks 不再管它'],
+  ['照舊規則做完']);
 const dirtyLimitText = ['指令執行期間', 'PostToolUseFailure', 'log.js --dirty-ok "<使用者原話>"', '背景指令', '有 worktree 的任務不檢查主目錄', '逾時或當掉', '指令被中斷時沒有觸發 Post', '後寫的會蓋掉先寫的'];
 textCheck('根 README 剩餘限制：/clear 後接手前不受限、guard-dirty 只擋指令執行期間的變更並列出擋不到的情況、guard-commit 只查 commit 目標目錄，bash -lc 那條保留', limits,
   ['`/clear` 或重開 session 後 session id 會換新', '在 `/doit:resume` 接手之前，新 session 不受 hooks 限制，只有 session-start 的提示', ...dirtyLimitText, '`.gitignore` 或 `.git/info/exclude`', '只檢查 `git commit` 的目標目錄（`-C` 與 hook 輸入的 `cwd`），不檢查 `push`／`merge` 指向哪裡', '`--git-dir`、`--work-tree`', '`/c/Users/…`', '`bash -lc` 合寫旗標'],
@@ -403,7 +407,7 @@ const designLegacy = designText.split(/^## 0\. /m)[0].split(/\r?\n/).concat((des
   .filter((l) => /ACTIVE|開分支/.test(l) && !/實作現況|第 0 節/.test(l));
 check('workflow-design 第 0 節以外提到 ACTIVE 或開分支的行都註明實作現況或指向第 0 節（Hooks 表由表後一句註明）',
   designLegacy.every((l) => l.startsWith('| `')) && designText.includes('表中的「ACTIVE 任務」在實作現況是「這個 session 自己的任務」'), JSON.stringify(designLegacy));
-check('plugin.json 版號是 0.2.28', JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version === '0.2.28');
+check('plugin.json 版號是 0.2.29', JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version === '0.2.29');
 textCheck('review.md：verifier 與 reviewer 寫明修正行格式，門檻第 3 列與設完成處指向 log.js 檢查', reviewText,
   ['`[紀錄] 已修正 verifier <blocker|major>：<意見摘要> → <怎麼改>`', '`[紀錄] 已修正 reviewer <blocker|major>：<意見摘要> → <怎麼改>`', '一條一行，不能一行帶過多條；blocker 不能不採納',
     '| `log.js` 設成完成時自動檢查（缺審查結論、待處理的 blocker／major 沒有對應修正行', '被拒時照訊息補齊 |',

@@ -38,7 +38,7 @@ base: main
 
 - **位置與指標**：任務檔在主目錄的 `.doit/tasks/<日期>-<slug>.md`；每個 session 的指標是 `.doit/sessions/<session id>`，指向這個 session 的任務。`.doit/` 只在主目錄，worktree 裡沒有；log.js 在哪裡執行都讀寫主目錄那一份。
 - **`分支` 與 `worktree`**：由 `log.js --new` 建立時填。`分支` 是 `<類型>/<slug>`；`worktree` 是相對主目錄的路徑（例如 `.doit/worktrees/20261127-add-paging`），絕對路徑是主目錄加這一欄。`base` 與 `起始SHA` 沒給時也由它填：主目錄被另一個未結束任務佔用而要建 worktree 時，取那個任務的 base 與它的 HEAD；其餘取主目錄目前的分支與 HEAD。
-- **沒有 worktree 的任務**：設定 `worktree=off`（預設），或 `auto` 而主目錄沒被佔用時，`--new` 不建 worktree，`worktree` 欄空白、`分支: 尚未建立`，在主目錄的分支上做、批准後要先開分支。`.doit/ACTIVE` 指向、沒有 `worktree` 欄的舊格式任務也照這個規則做完，差別是它對所有 session 生效。
+- **沒有 worktree 的任務**：設定 `worktree=off`（預設），或 `auto` 而主目錄沒被佔用時，`--new` 不建 worktree，`worktree` 欄空白、`分支: 尚未建立`，在主目錄的分支上做、批准後要先開分支。
 
 ## 計畫格式
 
@@ -117,4 +117,4 @@ base: main
 4. 起始 SHA 是 worktree HEAD 的祖先：`git -C <worktree> merge-base --is-ancestor <起始SHA> HEAD`。
 5. worktree 的狀態：`git -C <worktree> status --porcelain` 的內容要能對上最後幾行 `[完成]`／`[紀錄]`。
 6. 不符就列差異問使用者，不自動修。
-7. 沒有 worktree 的任務（`worktree` 欄空白，含舊格式任務）：第 3 到 5 項在主目錄做、不帶 `-C`，「分支」欄是「尚未建立」則應在 base 上；沒有第 2 項。
+7. 沒有 worktree 的任務（`worktree` 欄空白）：第 3 到 5 項在主目錄做、不帶 `-C`，「分支」欄是「尚未建立」則應在 base 上；沒有第 2 項。

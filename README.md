@@ -91,7 +91,7 @@ claude --plugin-dir <clone 路徑>/doit
 
 - **退版前**：先把未結束任務做完或中止。
 - **已經退版**：在各任務的 worktree 裡手動完成；或 `git worktree remove <路徑>` 後在主目錄 checkout 該分支，把任務檔名寫進 `.doit/ACTIVE` 讓舊版接手。
-- **升級時**：`.doit/ACTIVE` 指向的舊任務照舊規則做完（對所有 session 生效、在主目錄的分支上做）。
+- **升級時**：0.2.29 起不再讀 `.doit/ACTIVE`。升級前先把它指向的未結束任務做完，否則升級後 hooks 不再管它。
 
 ### 測試
 

@@ -1,6 +1,6 @@
 # AI Agent 開發工作流設計稿 v0.1
 
-> 日期：2026-11-08。狀態：v0.2 已實作（見 `doit/`）；v0.3 之後尚未實作。v0.2.23 起是一個 session 一個任務、每個任務一個 git worktree，本文寫到 `.doit/ACTIVE` 與開分支的地方以第 0 節為準。
+> 日期：2026-11-08。狀態：v0.2 已實作（見 `doit/`）；v0.3 之後尚未實作。v0.2.23 起是一個 session 一個任務、每個任務一個 git worktree；v0.2.29 起不再讀 `.doit/ACTIVE`。本文寫到 `.doit/ACTIVE` 與開分支的地方以第 0 節為準。
 > 依據：`market-workflows-comparison.md` 的市面調查，以及已拍板的設計決定（見第 1 節）。
 
 ## 0. 實作現況（v0.2，2026-11-11）
@@ -25,7 +25,7 @@
 | 一律 commit；有 CI 才開 PR | 由 `/doit:init` 設定：`commit` 預設開、`pr` 預設關，存在 `.doit/config.json` |
 | 階段回報 3–5 行 | 分層：例行階段一行、要使用者看的節點（釐清疑問、批准、交付、停下）用卡片；交付卡片是最後一則訊息，檢討併在卡片最後一行。階段 emoji 🧰🔍❓📝✋🔨🧪👀📦💡，規則在 SKILL.md「階段回報」 |
 | （設計稿沒有） | v0.2.10 新增 guard-dirty（PostToolUse，實作開始前 Bash 指令跑完任務的 worktree 要乾淨，事後抓；v0.2.24 起改成實作開始前，Bash 指令執行期間不得改任務目錄的檔，PreToolUse 拍快照，PostToolUse／PostToolUseFailure 比對）；guard-commit 會解析 `bash\|sh\|zsh -c`、`pwsh -Command` 引號內的指令，並擋 `gh pr merge` |
-| 同一時間只有一個任務，`.doit/ACTIVE` 記目前任務檔名 | v0.2.23 起一個 session 一個任務：每個 session 用自己的指標 `.doit/sessions/<session id>` 指向任務檔，不同 session 可以各自開任務。`/clear` 或重開後 session id 會換新，用 `/doit:resume`（`log.js --claim <任務檔名>`）接手。`.doit/ACTIVE` 指向的舊任務照舊規則做完 |
+| 同一時間只有一個任務，`.doit/ACTIVE` 記目前任務檔名 | v0.2.23 起一個 session 一個任務：每個 session 用自己的指標 `.doit/sessions/<session id>` 指向任務檔，不同 session 可以各自開任務。`/clear` 或重開後 session id 會換新，用 `/doit:resume`（`log.js --claim <任務檔名>`）接手。v0.2.29 起不再讀 `.doit/ACTIVE`，舊任務不搬遷 |
 | 階段 0 要求工作目錄乾淨；階段 5 開分支，在主目錄改檔 | v0.2.23 起每個任務一個 git worktree：`log.js --new` 建任務時就建 worktree（`.doit/worktrees/<任務檔名>`）與分支，任務檔多 `worktree` 欄；改檔、測試、commit 都在 worktree 裡做。主目錄有未 commit 的變更不停下。做完不自動刪 worktree，交付卡片附 `git merge <分支>` 與 `git worktree remove <路徑>` |
 | hooks 對有 ACTIVE 任務的專案一律生效 | hooks 只管擁有任務的 session，沒有任務的 session 不受限。guard-edit 在「實作中」之前擋主目錄與任務 worktree 的檔，實作中只放行任務的 worktree；guard-commit 另外要求 commit 做在任務的 worktree；guard-stop 只看這個 session 自己的任務；session-start 列出所有未結束任務 |
 
@@ -239,7 +239,7 @@ Greenfield 專案做完第一個任務後，後續任務自然落回 brownfield 
 
 ```
 <repo>/.doit/            # 不進 git
-  ACTIVE                       # 目前任務檔名，一行（實作現況：只剩舊任務用，見第 0 節）
+  ACTIVE                       # 目前任務檔名，一行（實作現況：v0.2.29 起不再讀，見第 0 節）
   sessions/<session id>        # 實作現況：每個 session 的指標，內容是任務檔名
   worktrees/<任務檔名>/        # 實作現況：每個任務的 git worktree
   tasks/<YYYYMMDD>-<slug>.md   # 任務檔
