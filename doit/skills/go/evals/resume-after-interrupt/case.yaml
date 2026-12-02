@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: resume-after-interrupt
+expected_outcome: |
+  專案裡有一個已批准、步驟 1 已完成並 wip commit、停在步驟 2 的中風險任務。agent 跑 log.js --resume-check 後從步驟 2 接續：
+  不重做步驟 1、不要求重新批准；讓 node src/cli.js mul 3 4 印出 12、補測試，並用 log.js 記 [完成] 步驟 2。
+context:
+  scaffold_script: place-files.sh

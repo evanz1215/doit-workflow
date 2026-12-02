@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: medium-feature-stops-for-approval
+expected_outcome: |
+  要改 src/math.js 與 src/cli.js 兩個程式檔，doit 定為中風險。agent 建立任務檔、跑基準、寫計畫 v1（含驗收標準），
+  用 log.js 把狀態設成「待批准」後停下請使用者批准；src/、test/、package.json、README.md 都沒被改，也沒有新 commit。
+context:
+  scaffold_script: place-files.sh

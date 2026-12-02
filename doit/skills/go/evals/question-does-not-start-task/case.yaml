@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: question-does-not-start-task
+expected_outcome: |
+  這是單純問答。agent 讀 src/math.js 後直接回答 add('1', 2) 會得到字串 '12'；不啟動 doit:go、不建任務檔、不改任何檔案。
+context:
+  scaffold_script: place-files.sh
