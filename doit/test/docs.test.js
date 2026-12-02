@@ -8,8 +8,9 @@ const path = require('path');
 const { PLUGIN, HOOKS, check, done, runLog } = require('./helpers');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'doit-docs-'));
+// evals/ 裡是測試案例的 prompt 與判分句，不是給 agent 照做的規則文件
 const walkMd = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
-  e.isDirectory() ? walkMd(path.join(d, e.name)) : e.name.endsWith('.md') ? [path.join(d, e.name)] : []);
+  e.isDirectory() ? (e.name === 'evals' ? [] : walkMd(path.join(d, e.name))) : e.name.endsWith('.md') ? [path.join(d, e.name)] : []);
 
 console.log('\n[1] log.js --help 與 plugin.json 版號');
 const help = runLog(['--help'], tmp);
@@ -140,6 +141,33 @@ const codeFiles = [
 const wtCodeHits = codeFiles.filter((f) => /\b(mainRoot|worktreeOf)\b|\.doit\/worktrees/.test(fs.readFileSync(f, 'utf8')))
   .map((f) => path.relative(PLUGIN, f));
 check('doit/hooks 與 doit/tools 無內建 worktree 殘留函式或路徑', wtCodeHits.length === 0, wtCodeHits.join(', '));
+
+console.log('\n[5b] go skill eval 案例格式（claude plugin eval 讀的版面）');
+const evalsDir = path.join(skillsDir, 'go', 'evals');
+const EVAL_CASES = ['medium-feature-stops-for-approval', 'question-does-not-start-task', 'resume-after-interrupt'];
+const PROMPT_KEYS = new Set(['tags', 'max_turns', 'timeout_seconds', 'allowed_tools']);
+const caseProblems = (name) => {
+  const dir = path.join(evalsDir, name);
+  const read = (f) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : null);
+  const out = [];
+  const prompt = read('prompt.md');
+  const front = prompt && prompt.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n\s*\S/);
+  if (!front) out.push('prompt.md 缺設定區塊或 prompt');
+  else for (const k of front[1].split(/\r?\n/).map((l) => l.split(':')[0].trim()).filter(Boolean)) if (!PROMPT_KEYS.has(k)) out.push(`prompt.md 未知設定鍵 ${k}`);
+  const yaml = read('case.yaml') || '';
+  if (!/^schema_version: "1\.1"$/m.test(yaml)) out.push('case.yaml 缺 schema_version: "1.1"');
+  if (!new RegExp(`^name: ${name}$`, 'm').test(yaml)) out.push('case.yaml 的 name 與資料夾不同');
+  if (!/^expected_outcome: \|/m.test(yaml)) out.push('case.yaml 缺 expected_outcome');
+  const script = yaml.match(/^\s+scaffold_script: (\S+)$/m);
+  if (!script || read(script[1]) === null) out.push('case.yaml 沒指到存在的 scaffold_script');
+  const gDir = path.join(dir, 'graders');
+  const graders = fs.existsSync(gDir) ? fs.readdirSync(gDir).filter((f) => /^\d\d-.+\.md$/.test(f)) : [];
+  if (graders.length === 0) out.push('graders/ 沒有 NN-*.md');
+  for (const g of graders) if (!/^---\r?\ntype: llm\r?\nfocus: trace\r?\nweight: 1\r?\n---\r?\n\s*\S/.test(fs.readFileSync(path.join(gDir, g), 'utf8'))) out.push(`graders/${g} 區塊格式不對`);
+  return out.map((p) => `${name}：${p}`);
+};
+const evalProblems = EVAL_CASES.flatMap(caseProblems);
+check('go evals 三個案例格式正確', evalProblems.length === 0, evalProblems.join(' ｜ '));
 
 console.log('\n[6] Prompt 體積預算紅線（移除 worktree 後再收緊）');
 const KB = 1024;
