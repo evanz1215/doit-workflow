@@ -67,7 +67,7 @@ function reviewProblems(lines, who) {
   return out;
 }
 
-// [證據 標準1、2 第2次] 算 1、2；[證據 標準1（重跑第2、3次）] 只算 1；[證據 標準1、2次] 只算 1
+// [證據 標準1、2 第2次] 與 [證據 標準1,標準2] 都算 1、2（片段可重複「標準」）；[證據 標準1（重跑第2、3次）] 只算 1；[證據 標準1、2次] 只算 1
 function evidenceNums(lines) {
   const got = new Set();
   for (const l of lines) {
@@ -93,7 +93,7 @@ function gateProblems(fields, body, tierChanged, criteriaNums = []) {
   if (criteriaNums.length) {
     const got = evidenceNums(lines);
     const miss = criteriaNums.filter((n) => !got.has(n));
-    if (miss.length) out.push(`缺證據：${miss.map((n) => `標準 ${n}`).join('、')} 沒有對應的 [證據 標準N] …；${FIX_BACK}`);
+    if (miss.length) out.push(`缺證據：${miss.map((n) => `標準 ${n}`).join('、')} 沒有對應的 [證據 標準N] …（編號後只能接空白或括號；多個編號用頓號或逗號分隔，例如 [證據 標準1、2]）；${FIX_BACK}`);
   } else if (!lines.some((l) => l.startsWith('[證據 標準'))) out.push(`缺證據：至少要一行 [證據 標準N] …；${FIX_BACK}`);
   // 缺欄當成中；紀錄裡出現過更高的等級就照最高的，事後降級不會放寬門檻
   let tier = TIER_RANK[fields['等級']] ?? 1;

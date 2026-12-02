@@ -155,6 +155,9 @@ const r7f = evMsg(gateProblems(F, at('[證據 標準1、23次] x'), false, [1, 2
 check('[證據 標準1、23次] 只算 1，缺標準 2、23', r7f.startsWith('缺證據：標準 2、標準 23 沒有對應'), r7f);
 const r7g = evMsg(gateProblems(F, at('[證據 標準1-3] x'), false, [1, 3]));
 check('[證據 標準1-3] 整段不算，缺標準 1、3', r7g.startsWith('缺證據：標準 1、標準 3 沒有對應'), r7g);
+const r7h = evMsg(gateProblems(F, at('[證據 標準1(修改後、2)] x'), false, [1, 2]));
+check('[證據 標準1(修改後、2)]（半形括號）只算 1，缺標準 2', r7h.startsWith('缺證據：標準 2 沒有對應'), r7h);
+check('缺證據訊息說明可接受的寫法', r7h.includes('編號後只能接空白或括號') && r7h.includes('多個編號用頓號或逗號分隔'), r7h);
 const planFmt2 = parseSections(['## 計畫 v1', '### 驗收標準', '| # | 標準 | 怎麼證明 |', '|---|---|---|', '| 1 | a | x |', '| `2` | b | y |', '| 3) | c | z |', '| #4 | d | w |', ''].join('\n')).latestPlan;
 check('criteriaNums 第一欄寫成 1、`2`、3)、#4 都取到', JSON.stringify(criteriaNums(planFmt2)) === '[1,2,3,4]', JSON.stringify(criteriaNums(planFmt2)));
 const r5d = evMsg(gateProblems(F, at('[紀錄] x'), false, [1, 2]));
