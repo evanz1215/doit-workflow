@@ -125,9 +125,12 @@ function isClosed(task) {
   return !task || CLOSED_STATUSES.includes(task.fields['狀態']);
 }
 
-// 進過「實作中」：看 log.js 改狀態時自動寫的紀錄行
-function everImplemented(task) {
-  return task.lines.some((l) => l.endsWith(`[紀錄] 狀態 → ${STATUS.IMPLEMENTING}`));
+// 實作中途停下等使用者：狀態是待使用者、目前這版計畫已批准、進過實作中。
+// 新版計畫待批准（批准欄還是舊版或「無」）不算，不能叫 agent 自己設回實作中。
+function isPaused(task) {
+  return task.fields['狀態'] === STATUS.WAIT_USER
+    && String(task.fields['批准'] || '').startsWith(`v${task.fields['計畫版本']}「`)
+    && task.lines.some((l) => l.endsWith(`[紀錄] 狀態 → ${STATUS.IMPLEMENTING}`));
 }
 
 // 找任務的順序：自己 session 的未結束任務 → nosession 的未結束任務（對所有 session 生效）。
@@ -248,7 +251,7 @@ module.exports = {
   WF_DIR, SESSIONS_DIR, NO_SESSION, GLOBAL_LESSONS, STATUS, ALL_STATUSES, LOCKED_STATUSES, CLOSED_STATUSES, TIERS,
   readStdinJson, normalize, findProjectRoot, wfDir, parseFrontmatter,
   realPath, projectRoot, sessionKey, readTask, readPointer, findTask, listOpenTasks,
-  isClosed, everImplemented, relReal, isUnderWfDir, isOutsideProject, QUOTED, stripShellLiterals,
+  isClosed, isPaused, relReal, isUnderWfDir, isOutsideProject, QUOTED, stripShellLiterals,
   denyPreToolUse, allow, blockStop, sessionContext, nowStamp,
   SNAP_DIR, PENDING_FILE, snapDir, fileSig, readJson, writeJson,
 };

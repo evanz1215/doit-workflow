@@ -160,6 +160,11 @@ check('[證據 標準1(修改後、2)]（半形括號）只算 1，缺標準 2',
 check('缺證據訊息說明可接受的寫法', r7h.includes('編號後只能接空白或括號') && r7h.includes('多個編號用頓號或逗號分隔'), r7h);
 const planFmt2 = parseSections(['## 計畫 v1', '### 驗收標準', '| # | 標準 | 怎麼證明 |', '|---|---|---|', '| 1 | a | x |', '| `2` | b | y |', '| 3) | c | z |', '| #4 | d | w |', ''].join('\n')).latestPlan;
 check('criteriaNums 第一欄寫成 1、`2`、3)、#4 都取到', JSON.stringify(criteriaNums(planFmt2)) === '[1,2,3,4]', JSON.stringify(criteriaNums(planFmt2)));
+const { parseStepsTable } = require('../tools/task-parser');
+const [pipeStep] = parseStepsTable(parseSections(['## 計畫 v1', '### 實作步驟', '| 步 | 做什麼 | 改哪些檔案 | 依賴 | 驗證 | 對應標準 |', '|---|---|---|---|---|---|',
+  '| 1 | 支援 `--mode a\\|b` 參數 | `src/cli.js` | 無 | `npm test` pass 10 | 1 |', ''].join('\n')).latestPlan);
+check('步驟表儲存格裡的 \\| 不當分隔：檔案、驗證、對應標準欄位不錯位，內容還原成 |',
+  pipeStep.what === '支援 `--mode a|b` 參數' && JSON.stringify(pipeStep.files) === '["src/cli.js"]' && pipeStep.verify === '`npm test` pass 10' && JSON.stringify(pipeStep.criteriaNums) === '[1]', JSON.stringify(pipeStep));
 const r5d = evMsg(gateProblems(F, at('[紀錄] x'), false, [1, 2]));
 check('多條都缺時列在同一條訊息', r5d.startsWith('缺證據：標準 1、標準 2 沒有對應'), r5d);
 const r6 = evMsg(gateProblems(F, at('[紀錄] x'), false));
@@ -197,6 +202,11 @@ check('標準 4：計畫 v1（1、2、3）與 v2（1、2）並存時只要求 1�
 const ok4b = mkTask([[1, [1, 2]], [2, [1, 2, 3]]], '[證據 標準1、2] ab');
 const r4b = runLog(['--close', '完成'], gc, 'C');
 check('標準 4：最新的 v2 多了標準 3 時要求 3', ok4b && r4b.code === 1 && r4b.err.includes('缺證據：標準 3 沒有對應'), r4b.err);
+runLog(['--close', '中止'], gc, 'C');
+const ok4c = mkTask([[1, [1, 2, 3]]], '[證據 標準3] c');
+fs.appendFileSync(cFile(), '\n## 計畫 v2\n### 做法\n其餘同 v1，只改做法\n');
+const r4c = runLog(['--close', '完成'], gc, 'C');
+check('v2 沒寫驗收標準節時沿用 v1 的 1、2、3，不退回「至少一行證據」', ok4c && r4c.code === 1 && r4c.err.includes('缺證據：標準 1、標準 2 沒有對應'), r4c.err);
 runLog(['--close', '中止'], gc, 'C');
 fs.rmSync(gc, { recursive: true, force: true });
 }

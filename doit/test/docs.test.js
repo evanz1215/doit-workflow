@@ -18,7 +18,11 @@ check('--help 成功且列出用法、plan-critic、verifier、下一步清空�
 const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
 check('--help 完成門檻寫明逐條檢查驗收標準與退回舊規則的條件',
   /驗收標準表的每個編號/.test(help.out) && /解析不到驗收標準表時退回至少一行/.test(help.out), help.out);
-check('plugin.json 版號格式正確（0.2.41）', pkg.version === '0.2.41', pkg.version);
+check('plugin.json 版號格式正確（0.2.42）', pkg.version === '0.2.42', pkg.version);
+check('--help 寫明新版沒寫驗收標準節時沿用前一版', /該版沒寫這節時沿用前一版/.test(help.out), help.out);
+const approvalText = fs.readFileSync(path.join(PLUGIN, 'skills', 'go', 'references', 'approval.md'), 'utf8');
+check('approval.md 規定新版有改到的小節要整節重寫，並舉只列標準 4 的反例',
+  approvalText.includes('有改到的小節要整節重寫') && approvalText.includes('只列 4 會讓 1–3 不再被要求證據'), approvalText);
 check('--help 的 --fix 與 --allow 說明都標「（可重複）」',
   /--fix "<意見>"（可重複）/.test(help.out) && /^\s*node log\.js --diff-check .*--allow（可重複）/m.test(help.out), help.out);
 const implLines = fs.readFileSync(path.join(PLUGIN, 'skills', 'go', 'references', 'implement.md'), 'utf8').split(/\r?\n/);

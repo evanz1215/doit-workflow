@@ -64,12 +64,15 @@ function parseSections(text) {
   }
   flush();
   plans.sort((a, b) => a.version - b.version);
+  // 新版沒寫的小節沿用前一版（「其餘同 v1」），門檻與派工才不會漏掉舊的驗收標準與步驟
+  for (let i = 1; i < plans.length; i++) plans[i].sub = { ...plans[i - 1].sub, ...plans[i].sub };
   return { sections, plans, latestPlan: plans.length ? plans[plans.length - 1] : null };
 }
 
 function splitTableRow(line) {
-  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-  return trimmed.split('|').map((c) => c.trim());
+  // markdown 儲存格裡的 \| 是內容不是分隔
+  const trimmed = line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
+  return trimmed.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
 }
 
 function parseFileList(cell) {

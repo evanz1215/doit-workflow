@@ -44,7 +44,7 @@ function tracked() {
   const status = task.fields['狀態'] || '';
   const approved = status === lib.STATUS.APPROVED;
   const locked = lib.LOCKED_STATUSES.includes(status);
-  const notStarted = approved || (locked && !lib.everImplemented(task));
+  const notStarted = approved || (locked && !lib.isPaused(task));
   if (!notStarted) return null;
   if (task.fields['無人看管'] === '是' && task.fields['等級'] === '低') return null;
   return { task, status, approved, needBranch: task.fields['分支'] === '尚未建立', dir: root };

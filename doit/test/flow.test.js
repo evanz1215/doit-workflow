@@ -142,7 +142,7 @@ check('錯誤標籤', runLog(['[錯誤 來源：agent 分類：實作] 忘了跑
 const show = runLog(['--show'], tmp);
 check('--show 有狀態', /狀態: /.test(show.out));
 check('紀錄行有時間戳（到秒）', /\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] \[完成\] 步驟 1/.test(taskText()));
-runLog(['--set', '狀態=待批准'], tmp);
+runLog(['--set', '計畫版本=1', '--set', '狀態=待批准'], tmp);
 check('狀態變更自動留紀錄', /\[紀錄\] 狀態 → 待批准/.test(taskText()));
 const lessons = runLog(['--lessons'], tmp);
 check('--lessons 印出兩個標題', lessons.code === 0 && /專案教訓/.test(lessons.out) && /全域教訓/.test(lessons.out), lessons.out);
@@ -256,6 +256,17 @@ check('實作中途停在待使用者：edit 被擋，訊息叫回到停下前�
 const pausedWip = run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git commit -m "wip: x"'), tmp);
 check('實作中途停在待使用者：wip commit 被擋，訊息寫任務暫停中', denied(pausedWip) && denyMsg(pausedWip).includes('任務暫停中'), denyMsg(pausedWip));
 runLog(['--set', '狀態=實作中', '--set', '下一步=步驟 1'], tmp);
+// 實作中改做法回階段 3：計畫 v2 待批准不算暫停，不能叫 agent 設回實作中
+runLog(['--set', '計畫版本=2', '--set', '狀態=待批准', '--set', '下一步=等使用者批准計畫 v2'], tmp);
+const replanEdit = run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp);
+check('計畫 v2 待批准（進過實作中）：edit 被擋，訊息說計畫尚未批准、不叫設回實作中',
+  denied(replanEdit) && denyMsg(replanEdit).includes('計畫尚未批准') && !denyMsg(replanEdit).includes('狀態=實作中'), denyMsg(replanEdit));
+const replanWip = run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git commit -m "wip: x"'), tmp);
+check('計畫 v2 待批准：wip commit 被擋，訊息說計畫尚未批准', denied(replanWip) && denyMsg(replanWip).includes('計畫尚未批准'), denyMsg(replanWip));
+runLog(['--set', '狀態=待使用者', '--set', '下一步=問使用者 v2 的疑問'], tmp);
+check('計畫 v2 未批准時停在待使用者：edit 訊息仍是計畫尚未批准',
+  denyMsg(run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp)).includes('計畫尚未批准'));
+runLog(['--set', '批准=v2「照 v2 做」', '--set', '狀態=實作中', '--set', '下一步=步驟 1', '[批准 v2] 「照 v2 做」'], tmp);
 runLog(['--set', '狀態=待審查'], tmp);
 check('待審查 edit 專案檔放行（修審查意見）', allowed(run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp)));
 check('待審查 交付 commit 仍被擋', denied(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git commit -m "feat: paging"'), tmp)));
