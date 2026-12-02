@@ -36,3 +36,4 @@
 - 整套：`node doit/test/run-tests.js`；單檔：`node --test doit/test/<檔>.test.js`。
 - 用 `doit/test/helpers.js` 的 `mkRepo`、`runLog`、`check` 等 helper，在暫存 git repo 裡實跑 hooks 與 `log.js`。
 - 修 bug 先寫會失敗的測試再修。
+- 行為 eval（真的呼叫模型、會花錢）：案例在 `doit/skills/go/evals/`，格式照 `claude plugin eval`，`docs.test.js` 檢查格式。本機用 `node scripts/run-evals.js [--case <名稱>] [--runs N] [--model <模型>]` 跑，`--dry-run` 只列指令不花錢；它用 `claude -p --plugin-dir doit --setting-sources project` 隔離你其他的 plugin，Bash 只放行 node、git、npm。`claude plugin eval` 在 Windows 因沒有沙盒會拒跑授權 Bash 的案例，只能在 Linux／macOS 或 CI 用（記得加 `--eval-dir skills/go/evals --no-publish`）。改了 `skills/go` 的規則，跑一次相關案例比較前後。
