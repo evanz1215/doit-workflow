@@ -67,13 +67,31 @@ function reviewProblems(lines, who) {
   return out;
 }
 
-// fields 是寫入後的頂端欄位；body 是舊內容加這次的新紀錄行
-function gateProblems(fields, body, tierChanged) {
+// [證據 標準1、2]、[證據 標準1,標準2] 各編號都算；[證據 標準1 第2次] 只算 1
+function evidenceNums(lines) {
+  const got = new Set();
+  for (const l of lines) {
+    const m = l.match(/^\[證據 標準([^\]]*)\]/);
+    if (!m) continue;
+    for (const part of m[1].split(/[、,，]/)) {
+      const n = part.trim().replace(/^標準\s*/, '').match(/^\d+/);
+      if (n) got.add(Number(n[0]));
+    }
+  }
+  return got;
+}
+
+// fields 是寫入後的頂端欄位；body 是舊內容加這次的新紀錄行；criteriaNums 是計畫驗收標準編號，空時退回至少一行證據
+function gateProblems(fields, body, tierChanged, criteriaNums = []) {
   const lines = body.map((l) => l.match(STAMP_RE)).filter(Boolean).map((m) => m[4]);
   const out = [];
   if (tierChanged) out.push('同一次呼叫改了等級又設完成，不允許；先另一次呼叫改等級（門檻仍依紀錄裡最高的等級）');
   if (!(Number(fields['計畫版本'] || 0) >= 1)) out.push(`計畫版本是 ${fields['計畫版本'] || '（缺欄）'}，要 ≥ 1：--set 計畫版本=N ${FIX_BACK}`);
-  if (!lines.some((l) => l.startsWith('[證據 標準'))) out.push(`缺證據：至少要一行 [證據 標準N] …；${FIX_BACK}`);
+  if (criteriaNums.length) {
+    const got = evidenceNums(lines);
+    const miss = criteriaNums.filter((n) => !got.has(n));
+    if (miss.length) out.push(`缺證據：${miss.map((n) => `標準 ${n}`).join('、')} 沒有對應的 [證據 標準N] …；${FIX_BACK}`);
+  } else if (!lines.some((l) => l.startsWith('[證據 標準'))) out.push(`缺證據：至少要一行 [證據 標準N] …；${FIX_BACK}`);
   // 缺欄當成中；紀錄裡出現過更高的等級就照最高的，事後降級不會放寬門檻
   let tier = TIER_RANK[fields['等級']] ?? 1;
   for (const l of lines) {

@@ -119,4 +119,31 @@ check('標準 11：沒有計畫版本、等級欄的舊格式任務設完成被�
 fs.rmSync(ga, { recursive: true, force: true });
 }
 
+console.log('\n[22b] 完成門檻：逐條驗收標準檢查證據（直接呼叫 gateProblems／criteriaNums）');
+{
+const { gateProblems } = require('../tools/gate');
+const { parseSections, criteriaNums } = require('../tools/task-parser');
+const F = { '計畫版本': '1', '等級': '低' };
+const at = (...ls) => ls.map((l) => `[2026-12-02 10:00:00] ${l}`);
+const evMsg = (r) => r.filter((s) => s.startsWith('缺證據')).join('｜');
+const plan = parseSections(['## 計畫 v1', '### 驗收標準', '| # | 標準 | 怎麼證明 |', '|---|---|---|', '| 1 | a | x |', '| 2 | b | y |', '| 10 | c | z |', ''].join('\n')).latestPlan;
+check('criteriaNums 取驗收標準表第一欄編號', JSON.stringify(criteriaNums(plan)) === '[1,2,10]', JSON.stringify(criteriaNums(plan)));
+check('criteriaNums 沒有計畫時回空陣列', JSON.stringify(criteriaNums(parseSections('## 紀錄\n').latestPlan)) === '[]');
+const r3a = evMsg(gateProblems(F, at('[證據 標準10] x', '[證據 標準2] y'), false, [1, 2, 10]));
+check('標準 3：只有標準10 的證據時列「標準 1」不列 10', r3a.startsWith('缺證據：標準 1 沒有對應'), r3a);
+const r3b = evMsg(gateProblems(F, at('[證據 標準1] x', '[證據 標準2] y'), false, [1, 2, 10]));
+check('標準 3：只有標準1 的證據時列「標準 10」', r3b.startsWith('缺證據：標準 10 沒有對應'), r3b);
+const r5a = gateProblems(F, at('[證據 標準1、2] x'), false, [1, 2]);
+check('標準 5：[證據 標準1、2] 算 1 與 2 都有證據', r5a.length === 0, r5a.join('｜'));
+const r5b = gateProblems(F, at('[證據 標準1,標準2] x'), false, [1, 2]);
+check('標準 5：[證據 標準1,標準2] 算 1 與 2 都有證據', r5b.length === 0, r5b.join('｜'));
+const r5c = evMsg(gateProblems(F, at('[證據 標準1 第2次] x'), false, [1, 2]));
+check('標準 5：[證據 標準1 第2次] 只算 1，缺標準 2', r5c.startsWith('缺證據：標準 2 沒有對應'), r5c);
+const r5d = evMsg(gateProblems(F, at('[紀錄] x'), false, [1, 2]));
+check('多條都缺時列在同一條訊息', r5d.startsWith('缺證據：標準 1、標準 2 沒有對應'), r5d);
+const r6 = evMsg(gateProblems(F, at('[紀錄] x'), false));
+check('標準 6：沒傳編號時維持舊規則（缺證據、至少要一行）', r6.startsWith('缺證據：至少要一行'), r6);
+check('標準 6：沒傳編號時有任一證據行即過', gateProblems(F, at('[證據 標準7] x'), false).length === 0);
+}
+
 done();
