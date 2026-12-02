@@ -19,11 +19,17 @@ function parseArgs(argv) {
   const opts = { dryRun: false, caseName: null, runs: 1, model: null, judgeModel: 'haiku' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    // 缺值時不能默默忽略，否則 --case 失效會改成三個案例全跑、白花錢
+    const value = () => {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith('--')) throw new Error(`${a} 後面要給值`);
+      return v;
+    };
     if (a === '--dry-run') opts.dryRun = true;
-    else if (a === '--case') opts.caseName = argv[++i];
-    else if (a === '--runs') opts.runs = Number(argv[++i]);
-    else if (a === '--model') opts.model = argv[++i];
-    else if (a === '--judge-model') opts.judgeModel = argv[++i];
+    else if (a === '--case') opts.caseName = value();
+    else if (a === '--runs') opts.runs = Number(value());
+    else if (a === '--model') opts.model = value();
+    else if (a === '--judge-model') opts.judgeModel = value();
     else throw new Error(`未知參數：${a}`);
   }
   if (!Number.isInteger(opts.runs) || opts.runs < 1) throw new Error('--runs 要是正整數');
