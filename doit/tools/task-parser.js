@@ -132,11 +132,11 @@ function extractCriteriaTable(plan, nums) {
   return matched.length ? [rows[0], rows[1], ...matched].join('\n') : raw;
 }
 
-// 驗收標準表每列第一欄的編號；表不存在或沒有資料列時回空陣列
+// 驗收標準表每列第一欄的第一段數字（**2**、3.、3)、#4 都算）；表不存在或沒有資料列時回空陣列
 function criteriaNums(plan) {
   if (!plan || !plan.sub || !plan.sub['驗收標準']) return [];
   const rows = plan.sub['驗收標準'].split(/\r?\n/).filter((l) => l.trim().startsWith('|'));
-  const nums = rows.slice(2).map((l) => (splitTableRow(l)[0] || '').match(/^\d+$/)).filter(Boolean).map((m) => Number(m[0]));
+  const nums = rows.slice(2).map((l) => (splitTableRow(l)[0] || '').match(/\d+/)).filter(Boolean).map((m) => Number(m[0]));
   return [...new Set(nums)];
 }
 

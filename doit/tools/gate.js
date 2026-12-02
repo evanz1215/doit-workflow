@@ -67,15 +67,18 @@ function reviewProblems(lines, who) {
   return out;
 }
 
-// [證據 標準1、2]、[證據 標準1,標準2] 各編號都算；[證據 標準1 第2次] 只算 1
+// [證據 標準1、2 第2次] 算 1、2；[證據 標準1（重跑第2、3次）] 只算 1；[證據 標準1、2次] 只算 1
 function evidenceNums(lines) {
   const got = new Set();
   for (const l of lines) {
     const m = l.match(/^\[證據 標準([^\]]*)\]/);
     if (!m) continue;
+    // 片段是「數字」就算並看下一段；「數字＋空白或括號」算了就停；其他（2次、1-3）不算並停
     for (const part of m[1].split(/[、,，]/)) {
-      const n = part.trim().replace(/^標準\s*/, '').match(/^\d+/);
-      if (n) got.add(Number(n[0]));
+      const n = part.trim().match(/^(?:標準\s*)?(\d+)(.?)/);
+      if (!n || (n[2] && !/[\s（(]/.test(n[2]))) break;
+      got.add(Number(n[1]));
+      if (n[2]) break;
     }
   }
   return got;
