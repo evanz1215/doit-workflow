@@ -8,6 +8,7 @@ const path = require('path');
 const { execSync, execFileSync } = require('child_process');
 const lib = require('../hooks/lib.js');
 const { STAMP_RE, gateProblems } = require('./gate.js');
+const { parseSections, criteriaNums } = require('./task-parser.js');
 const snapshot = require('./snapshot.js');
 const { resumeCheck } = require('./resume.js');
 const { buildPrompt } = require('./prompt.js');
@@ -90,7 +91,8 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
 紀錄行會自動加上時間戳，並插入「## 紀錄」小節尾端（在 ## 計畫 vN 之前）。
 
 完成門檻（狀態從非完成改成完成時檢查，含 --close 完成；--close 中止不檢查）：
-  - 計畫版本 ≥ 1（缺欄當 0）；紀錄（含這次帶的行）至少一行 [證據 標準N]
+  - 計畫版本 ≥ 1（缺欄當 0）；最新「## 計畫 vN」驗收標準表的每個編號在紀錄（含這次帶的行）都要有
+    [證據 標準N]（一行可寫「標準1、2」），缺的編號逐一列出；解析不到驗收標準表時退回至少一行 [證據 標準N]
   - 等級取「等級」欄與紀錄裡所有「[紀錄] 等級 → X」中最高的（缺欄當中）；同一次呼叫改等級又設完成會被拒
   - 中風險要 reviewer、高風險要 verifier 與 reviewer 的結論行 [審查 <who> @<sha>] 結論：…；低風險不查審查
   - 最後一輪結論行之後的 [審查 <who>] [blocker|major] 意見：寫「→ 已修正」或（只限 major）「→ 不採納：<理由>」算已處理；
@@ -823,7 +825,8 @@ function main() {
   }
   if (fields['狀態'] === lib.STATUS.DONE && task.fields['狀態'] !== lib.STATUS.DONE) {
     const tierChanged = args.sets.some(([k, v]) => k === '等級' && v !== task.fields['等級']);
-    const problems = gateProblems(fields, task.lines.slice(task.headerEnd + 1).concat(newLines), tierChanged);
+    const nums = criteriaNums(parseSections(task.text).latestPlan);
+    const problems = gateProblems(fields, task.lines.slice(task.headerEnd + 1).concat(newLines), tierChanged, nums);
     if (problems.length) {
       die(`完成門檻沒過，狀態沒有改成完成：\n${problems.map((p, i) => `  ${i + 1}. ${p}`).join('\n')}\n` +
         '這次帶的紀錄行沒有寫入，補齊後要重新帶。沒有跳過旗標；真要跳過由使用者手改任務檔。');

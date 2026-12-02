@@ -146,4 +146,38 @@ check('標準 6：沒傳編號時維持舊規則（缺證據、至少要一行�
 check('標準 6：沒傳編號時有任一證據行即過', gateProblems(F, at('[證據 標準7] x'), false).length === 0);
 }
 
+console.log('\n[22c] 完成門檻：log.js 依最新計畫的驗收標準表逐條要求證據');
+{
+const gc = mkRepo('doit-gatec-');
+const cFile = () => path.join(gc, STATE, 'tasks', ptrText('C', gc));
+const cText = () => fs.readFileSync(cFile(), 'utf8');
+const planMd = (v, nums) => ['', `## 計畫 v${v}`, '### 驗收標準', '| # | 標準 | 怎麼證明 |', '|---|---|---|', ...nums.map((n) => `| ${n} | s${n} | p${n} |`), ''].join('\n');
+let cN = 0;
+// 建低風險任務、把計畫節接在檔尾（紀錄行會插在計畫節之前）
+const mkTask = (plans, ...lines) => {
+  const r = runLog(['--new', `c${++cN}`, '--set', '等級=低', '--set', '計畫版本=1', ...lines], gc, 'C');
+  fs.appendFileSync(cFile(), plans.map(([v, nums]) => planMd(v, nums)).join(''));
+  return r.code === 0;
+};
+const ok1 = mkTask([[1, [1, 2, 3]]], '[證據 標準1] a', '[證據 標準3] c');
+const before1 = cText();
+const r1 = runLog(['--close', '完成'], gc, 'C');
+check('標準 1：計畫 v1 有 1、2、3，只有標準1、3 的證據 → exit 1、列標準 2 不列 1、3、任務檔不變',
+  ok1 && r1.code === 1 && r1.err.includes('缺證據') && r1.err.includes('標準 2') && !r1.err.includes('標準 1') && !r1.err.includes('標準 3') && cText() === before1, r1.err);
+runLog(['[證據 標準2] b'], gc, 'C');
+const r2 = runLog(['--close', '完成'], gc, 'C');
+check('標準 2：補 [證據 標準2] 後 --close 完成成功', r2.code === 0 && fieldOf(cFile(), '狀態') === '完成', r2.err);
+const ok2b = mkTask([[1, [1, 2, 3]]], '[證據 標準1] a', '[證據 標準3] c');
+const r2b = runLog(['--close', '完成', '[證據 標準2] b'], gc, 'C');
+check('標準 2：缺的證據寫在同一次 --close 完成的參數裡也算', ok2b && r2b.code === 0 && fieldOf(cFile(), '狀態') === '完成', r2b.err);
+const ok4 = mkTask([[1, [1, 2, 3]], [2, [1, 2]]], '[證據 標準1、2] ab');
+const r4 = runLog(['--close', '完成'], gc, 'C');
+check('標準 4：計畫 v1（1、2、3）與 v2（1、2）並存時只要求 1、2', ok4 && r4.code === 0 && fieldOf(cFile(), '狀態') === '完成', r4.err);
+const ok4b = mkTask([[1, [1, 2]], [2, [1, 2, 3]]], '[證據 標準1、2] ab');
+const r4b = runLog(['--close', '完成'], gc, 'C');
+check('標準 4：最新的 v2 多了標準 3 時要求 3', ok4b && r4b.code === 1 && r4b.err.includes('缺證據：標準 3 沒有對應'), r4b.err);
+runLog(['--close', '中止'], gc, 'C');
+fs.rmSync(gc, { recursive: true, force: true });
+}
+
 done();
