@@ -23,7 +23,10 @@
 1. 產生 prompt：`node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --prompt plan-critic`（第二輪加 `--rereview "<改過的節>"`），前景呼叫 `doit:plan-critic`。
 2. 記進任務檔：`[審查 plan-critic @v<N>] 結論：可送批准 | 需修改`，逐條 `[審查 plan-critic] [blocker|major|minor] <意見> → <已修改：… | 不採納：理由 | 記下>`。
 3. 使用者還沒看過計畫，直接改 `## 計畫 v<N>` 本身不開新版本，改完記 `[紀錄] 依 plan-critic 修改計畫 v<N>：<改了什麼>`。
-4. 最多兩輪；兩輪後仍有未修 blocker，照常送批准但把未解決意見列在批准請求交使用者決定。
+4. **第 2 輪有條件**：第 1 輪有 blocker，或有 major 的修改改到「做法」或「實作步驟」節，改完才跑第 2 輪（`--rereview "<改過的節>"`）。其餘（只有 minor，或 major 只需補驗收標準、影響範圍、假設、文件同步這類不動做法與步驟的修改）改完直接送批准，記 `[紀錄] plan-critic 不跑第 2 輪：<理由>`。
+   - 例：20261130-review-fixes 第 1 輪有 2 條 blocker → 要跑（第 2 輪又抓到新 blocker）。
+   - 例：20261202-prompt-fix-allow-repeatable 第 1 輪 1 條 major 只需補一條驗收標準、其餘 minor → 不跑。
+5. 最多兩輪；兩輪後仍有未修 blocker，照常送批准但把未解決意見列在批准請求交使用者決定。
 <!-- /when -->
 
 ## 2. 實作審查（階段 7）

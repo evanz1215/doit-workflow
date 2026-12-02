@@ -18,7 +18,7 @@ check('--help 成功且列出用法、plan-critic、verifier、下一步清空�
 const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
 check('--help 完成門檻寫明逐條檢查驗收標準與退回舊規則的條件',
   /驗收標準表的每個編號/.test(help.out) && /解析不到驗收標準表時退回至少一行/.test(help.out), help.out);
-check('plugin.json 版號格式正確（0.2.40）', pkg.version === '0.2.40', pkg.version);
+check('plugin.json 版號格式正確（0.2.41）', pkg.version === '0.2.41', pkg.version);
 check('--help 的 --fix 與 --allow 說明都標「（可重複）」',
   /--fix "<意見>"（可重複）/.test(help.out) && /^\s*node log\.js --diff-check .*--allow（可重複）/m.test(help.out), help.out);
 const implLines = fs.readFileSync(path.join(PLUGIN, 'skills', 'go', 'references', 'implement.md'), 'utf8').split(/\r?\n/);
@@ -71,7 +71,14 @@ check('tiering.md 寫明拿不準是否相容時取高', /拿不準[^\n]*取高/
 for (const f of [path.join(skillsDir, 'plan', 'SKILL.md'), path.join(PLUGIN, '..', 'workflow-design.md')]) {
   check(`${path.basename(path.dirname(f))}/${path.basename(f)} 的對外介面寫法改成破壞相容`, fs.readFileSync(f, 'utf8').includes('破壞相容'));
 }
-const STAGE_EMOJI =['🧰', '🔍', '❓', '📝', '✋', '🔨', '🧪', '👀', '📦', '💡'];
+const critic = (fs.readFileSync(path.join(skillsDir, 'go', 'references', 'review.md'), 'utf8').split('## 1. 計畫審查')[1] || '').split('\n## ')[0];
+check('review.md plan-critic 第 2 輪有條件：blocker 或 major 改到做法／實作步驟才跑，否則記一行理由直接送批准',
+  /第 1 輪有 blocker/.test(critic) && /major[^\n]*「做法」或「實作步驟」/.test(critic) && critic.includes('[紀錄] plan-critic 不跑第 2 輪：'), critic);
+check('review.md plan-critic 保留最多兩輪與未修 blocker 照常送批准', critic.includes('最多兩輪') && /未修 blocker[^\n]*照常送批准/.test(critic), critic);
+check('review.md plan-critic 附兩個歷史例子（review-fixes 要跑、prompt-fix-allow-repeatable 不跑）',
+  /20261130-review-fixes[^\n]*要跑/.test(critic) && /20261202-prompt-fix-allow-repeatable[^\n]*不跑/.test(critic), critic);
+check('SKILL.md 階段 3 plan-critic 寫明第 2 輪有條件', !goSkill.includes('審 ≤ 2 輪') && goSkill.includes('第 2 輪有條件'));
+const STAGE_EMOJI = ['🧰', '🔍', '❓', '📝', '✋', '🔨', '🧪', '👀', '📦', '💡'];
 check('go/SKILL.md 或 references 涵蓋十個階段 emoji',
   STAGE_EMOJI.every((e) => (goSkill + walkMd(path.join(skillsDir, 'go', 'references')).map((f) => fs.readFileSync(f, 'utf8')).join('\n')).includes(e)));
 
