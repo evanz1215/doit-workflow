@@ -12,7 +12,9 @@
 | major | **預設要修**。不採納須同時做到：理由具體到這個專案、任務檔記 `→ 不採納：<理由>`、給使用者的回報逐條列出意見與理由（plan-critic 列批准請求，verifier／reviewer 列交付回報）。 |
 | minor | verifier／reviewer 的 minor **預設記下**（`→ 記下`）列進交付回報；要修的跟 blocker／major 同批修，不單獨開輪、不觸發重審。重審回來的 minor 一律記下。plan-critic 的 minor 可直接改進計畫。 |
 
-- **重審條件（verifier 與 reviewer）**：只有修了 blocker／major 且動到測試以外的檔案才重審，判定與紀錄照下方「修正與重審路徑」第 3 點。
+理由：blocker 留著交付就是交付已知的錯；major 可以不採納，是因為審查者看不到專案的全部脈絡，要求寫出具體理由就能分辨誤判；minor 不影響正確性，為它多開一輪修正與重審，花的比得到的多。
+
+- **重審條件（verifier 與 reviewer）**：只有修了 blocker／major 且動到測試以外的檔案才重審，判定與紀錄照下方「修正與重審路徑」第 3 點。理由：只動測試檔時被審的行為沒變，重跑驗證就能確認；動到測試以外的檔就是沒人審過的新程式碼，修正本身可能帶進新問題。
 - **審查紀錄 `@<sha>`**：寫紀錄前單獨跑 `git rev-parse --short HEAD`，不要憑印象填。
 
 <!-- when: tier=high -->

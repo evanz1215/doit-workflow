@@ -82,6 +82,15 @@ check('review.md plan-critic 寫明 major 不採納也不跑第 2 輪', /其餘�
 check('review.md plan-critic 保留最多兩輪與未修 blocker 照常送批准', critic.includes('最多兩輪') && /未修 blocker[^\n]*照常送批准/.test(critic), critic);
 check('review.md plan-critic 附兩個歷史例子（review-fixes 要跑、prompt-fix-allow-repeatable 不跑）',
   /20261130-review-fixes[^\n]*要跑/.test(critic) && /20261202-prompt-fix-allow-repeatable[^\n]*不跑/.test(critic), critic);
+const tieringRules = (tiering.split('\n## 規則')[1] || '').split('\n## ')[0];
+const reviewText = fs.readFileSync(path.join(skillsDir, 'go', 'references', 'review.md'), 'utf8');
+const afterGrades = (reviewText.split('\n| minor |')[1] || '').split('**重審條件')[0];
+check('tiering.md 寫明為什麼只有破壞相容才算高（出錯落在 repo 外的呼叫者）', /判斷標準是[^\n]*理由：[^\n]*repo 外/.test(compat), compat);
+check('tiering.md 寫明為什麼不確定時取高（兩邊代價不對稱）', /不確定時取較高的那一級[^\n]*理由：[^\n]*不對稱/.test(tieringRules), tieringRules);
+check('review.md 意見分級表後寫明 blocker／major／minor 處理方式的理由',
+  /^理由：/m.test(afterGrades) && ['blocker', 'major', 'minor'].every((w) => afterGrades.includes(w)), afterGrades);
+check('review.md 重審條件寫明為什麼只動測試檔不重審', /\*\*重審條件[^\n]*理由：[^\n]*只動測試檔/.test(reviewText));
+check('approval.md 寫明為什麼只有明確同意才算（批准後 hooks 放行改檔）', /只有明確同意才算[^\n]*理由：[^\n]*hooks/.test(approvalText), approvalText);
 check('SKILL.md 階段 3 plan-critic 寫明第 2 輪有條件', !goSkill.includes('審 ≤ 2 輪') && goSkill.includes('第 2 輪有條件'));
 const STAGE_EMOJI = ['🧰', '🔍', '❓', '📝', '✋', '🔨', '🧪', '👀', '📦', '💡'];
 check('go/SKILL.md 或 references 涵蓋十個階段 emoji',
