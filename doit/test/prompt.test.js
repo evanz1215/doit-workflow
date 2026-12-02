@@ -83,11 +83,14 @@ check('implementer 步驟 2：含步驟 2、只抽標準 2、含步驟 1 產出�
   im2.out.includes('步驟 1：src/pay.js 匯出 formatAmount') && im2.out.includes('捨入方式採四捨五入') &&
   im2.out.includes('## 同批平行的步驟') && im2.out.includes('docs/api.md') && im2.out.includes('TypeError: x is undefined') &&
   !im2.out.includes('內部推理機密'), im2.out + im2.err);
+check('implementer 步驟 2：含「## 做法」與做法原文，且在對應的驗收標準之前',
+  im2.out.includes('## 做法\n新增 `src/pay.js` 與測試。') && im2.out.indexOf('## 做法') < im2.out.indexOf('## 對應的驗收標準'), im2.out);
 
 const imFix = runLog(['--prompt', 'implementer', '--fix', '[reviewer] src/pay.js:5 漏判 NaN', '--files', 'src/pay.js,test/pay.test.js', '--verify', 'node test/pay.test.js'], repo, 'P');
 check('implementer --fix：含修審查意見、全部步驟已完成與指定檔案／驗證',
   imFix.code === 0 && imFix.out.includes('## 這一步（修審查意見）') && imFix.out.includes('漏判 NaN') &&
   imFix.out.includes('全部步驟已完成') && imFix.out.includes('src/pay.js,test/pay.test.js'), imFix.out + imFix.err);
+check('implementer --fix：含「## 做法」與做法原文', imFix.out.includes('## 做法\n新增 `src/pay.js` 與測試。'), imFix.out);
 
 // 3. verifier 與 reviewer（首審：高風險自動加平行提示行；嚴格零洩漏）
 const v1 = runLog(['--prompt', 'verifier'], repo, 'P');

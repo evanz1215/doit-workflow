@@ -141,6 +141,10 @@ function buildImplementer(root, task, parsed, log, opts) {
 
   lines.push(
     '',
+    // 規則只寫在做法裡時，實作者看不到就會照字面只滿足驗收標準
+    '## 做法',
+    clean(plan.sub['做法']),
+    '',
     '## 對應的驗收標準',
     criteriaBlock,
     '',
