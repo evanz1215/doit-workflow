@@ -37,10 +37,10 @@ const HELP = `log.js：doit 任務檔寫入工具
   node log.js --ref [名稱]                              印出 plugin 內的參考檔或 skill 全文（Read 被權限擋下時用）；不給名稱就列出可用名稱
   node log.js --guide [階段]                            依目前設定與任務等級裁剪並印出該階段指引（preflight|plan|implement|review|delivery|reporting|ui-verify|retro）
   node log.js --snapshot [標籤] [--note "<說明>"]       審查修正前拍檔案雜湊快照（存在 .doit/rev-snapshots/）並寫一行紀錄；不給標籤自動編號 r1、r2…
-  node log.js --diff-check [標籤] [--allow <檔1,檔2>]   比對目前工作目錄與指定快照（預設最新）的精確差異（含未追蹤檔）；帶 --allow 有範圍外檔案時 exit 1（--allow 可重複，清單合併）
+  node log.js --diff-check [標籤] [--allow <檔1,檔2>]   比對目前工作目錄與指定快照（預設最新）的精確差異（含未追蹤檔）；帶 --allow 有範圍外檔案時 exit 1；--allow（可重複）各次清單合併
   node log.js --resume-check                            唯讀診斷中斷接續狀態（session、分支、實作／審查斷點與建議動作）
   node log.js --prompt <role> [選項]                    機械組裝 subagent prompt（plan-critic|implementer|verifier|reviewer），自動排除 ## 紀錄與任務檔路徑；
-                                                        選項：--step N、--parallel "2,3"、--fix "<意見>"（可重複，多條時編號列出）、--files "<檔>"、--verify "<指令>"、--tried "<嘗試>"（可重複）、
+                                                        選項：--step N、--parallel "2,3"、--fix "<意見>"（可重複）、--files "<檔>"、--verify "<指令>"、--tried "<嘗試>"（可重複）、
                                                         --rereview <快照或改過的節>、--rerun "<重跑項>"、--opinion "<上一輪意見>"（可重複）、--out <檔案>
   node log.js --help                                   這份說明
 

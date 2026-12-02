@@ -18,7 +18,13 @@ check('--help 成功且列出用法、plan-critic、verifier、下一步清空�
 const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
 check('--help 完成門檻寫明逐條檢查驗收標準與退回舊規則的條件',
   /驗收標準表的每個編號/.test(help.out) && /解析不到驗收標準表時退回至少一行/.test(help.out), help.out);
-check('plugin.json 版號格式正確（0.2.39）', pkg.version === '0.2.39', pkg.version);
+check('plugin.json 版號格式正確（0.2.40）', pkg.version === '0.2.40', pkg.version);
+check('--help 的 --fix 與 --allow 說明都標「（可重複）」',
+  /--fix "<意見>"（可重複）/.test(help.out) && /^\s*node log\.js --diff-check .*--allow（可重複）/m.test(help.out), help.out);
+const implLines = fs.readFileSync(path.join(PLUGIN, 'skills', 'go', 'references', 'implement.md'), 'utf8').split(/\r?\n/);
+check('implement.md 合併去重派工與核對與紀錄寫明 --fix、--allow 可重複帶',
+  implLines.some((l) => l.includes('**合併去重派工**') && l.includes('多條意見各帶一次 `--fix`'))
+  && implLines.some((l) => l.includes('**核對與紀錄**') && l.includes('多個檔各帶一次 `--allow` 或用逗號分隔')));
 
 console.log('\n[2] agents 結構與權限契約');
 for (const agent of ['reviewer', 'plan-critic', 'verifier']) {

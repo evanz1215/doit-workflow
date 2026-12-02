@@ -55,13 +55,13 @@
 1. **拍快照**：整批修正前跑 `log.js --snapshot <批次標籤> --note "<意見摘要>"`；同批分多次修改時，每次前再拍子快照（如 `r1-p1`、`r1-p2`）。
 <!-- /when -->
 <!-- when: tier=medium,high use_implementer=on -->
-2. **合併去重派工**：高風險 verifier 與 reviewer 意見合併去重（同一問題只派一次，通過後兩邊各記修正行）；改同批檔案可併派，互不相干分開派。用 `log.js --prompt implementer --fix "<意見>" --files "<檔>" --verify "<驗證>"`（重派帶 `--tried`，失敗計數另起滿 3 次 `--set 狀態=待使用者 --set "下一步=使用者決定如何處理審查意見"`）。minor 預設記下，要修的併進同批。
+2. **合併去重派工**：高風險 verifier 與 reviewer 意見合併去重（同一問題只派一次，通過後兩邊各記修正行）；改同批檔案可併派，互不相干分開派。用 `log.js --prompt implementer --fix "<意見>" --files "<檔>" --verify "<驗證>"`（多條意見各帶一次 `--fix`；重派帶 `--tried`，失敗計數另起滿 3 次 `--set 狀態=待使用者 --set "下一步=使用者決定如何處理審查意見"`）。minor 預設記下，要修的併進同批。
 <!-- /when -->
 <!-- when: tier=medium,high use_implementer=off -->
 2. **主 context 直接修正**：目前設定不派 implementer，由主 context 只改意見指到的檔案與對應測試檔（連續失敗 3 次 `--set 狀態=待使用者 --set "下一步=使用者決定如何處理審查意見"`）。minor 預設記下，要修的併進同批。
 <!-- /when -->
 <!-- when: tier=medium,high -->
-3. **核對與紀錄**：跑 `log.js --diff-check <該次快照> --allow <意見檔案>` 確認無範圍外變更（含未追蹤檔），重跑驗證並確認測試有效後，記 `[紀錄] 已修正 <審查者> <等級>：<摘要> → <改法>` 與 `[證據 標準N]`。不做 wip commit。
+3. **核對與紀錄**：跑 `log.js --diff-check <該次快照> --allow <意見檔案>`（多個檔各帶一次 `--allow` 或用逗號分隔）確認無範圍外變更（含未追蹤檔），重跑驗證並確認測試有效後，記 `[紀錄] 已修正 <審查者> <等級>：<摘要> → <改法>` 與 `[證據 標準N]`。不做 wip commit。
 4. **判定重審**：整批修完照 `log.js --guide review`「修正與重審路徑」第 3 點，跑 `log.js --diff-check <批次標籤>`（用整批的標籤，不是子快照）判定並記錄。
 <!-- /when -->
 
