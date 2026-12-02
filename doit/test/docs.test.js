@@ -18,7 +18,7 @@ check('--help 成功且列出用法、plan-critic、verifier、下一步清空�
 const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
 check('--help 完成門檻寫明逐條檢查驗收標準與退回舊規則的條件',
   /驗收標準表的每個編號/.test(help.out) && /解析不到驗收標準表時退回至少一行/.test(help.out), help.out);
-check('plugin.json 版號格式正確（0.2.38）', pkg.version === '0.2.38', pkg.version);
+check('plugin.json 版號格式正確（0.2.39）', pkg.version === '0.2.39', pkg.version);
 
 console.log('\n[2] agents 結構與權限契約');
 for (const agent of ['reviewer', 'plan-critic', 'verifier']) {
@@ -50,6 +50,9 @@ for (const sk of skillNames) {
   if (sk !== 'go') check(`${sk} 只能由使用者觸發（disable-model-invocation: true）`, /^disable-model-invocation:\s*true\s*$/m.test(t));
 }
 const goSkill = fs.readFileSync(path.join(skillsDir, 'go', 'SKILL.md'), 'utf8');
+check('SKILL.md 階段 5：已在非主幹分支時直接另開、不另外問', !goSkill.includes('問是否沿用') && goSkill.includes('直接從目前分支另開、不另外問'));
+check('reporting.md 批准請求列出分支安排',
+  fs.readFileSync(path.join(skillsDir, 'go', 'references', 'reporting.md'), 'utf8').includes('分支安排（要開的分支名'));
 const STAGE_EMOJI = ['🧰', '🔍', '❓', '📝', '✋', '🔨', '🧪', '👀', '📦', '💡'];
 check('go/SKILL.md 或 references 涵蓋十個階段 emoji',
   STAGE_EMOJI.every((e) => (goSkill + walkMd(path.join(skillsDir, 'go', 'references')).map((f) => fs.readFileSync(f, 'utf8')).join('\n')).includes(e)));
