@@ -113,4 +113,60 @@ check('時間點 3（已記重審且 reviewer 已回）：建議只重派 verifi
   rev3b.code === 0 && rev3b.out.includes('時間點 3') && rev3b.out.includes('尚缺新結論：verifier') && !rev3b.out.includes('尚缺新結論：verifier、reviewer'), rev3b.out);
 
 fs.rmSync(r2, { recursive: true, force: true });
+
+console.log('\n[R4] --resume-check：低風險不做 wip、同批子快照、待使用者的來源');
+const r4 = mkRepo('doit-res4-');
+runLog(['--new', 'low-t', '--set', '類型=fix', '--set', '下一步=寫計畫'], r4, 'A');
+fs.appendFileSync(tfile('low-t', r4), [
+  '',
+  '## 計畫 v1',
+  '',
+  '### 驗收標準',
+  '| # | 標準 | 怎麼證明 | 對應需求 |',
+  '|---|---|---|---|',
+  '| 1 | a 正常 | node test/a.test.js | a |',
+  '',
+  '### 實作步驟',
+  '| 步 | 做什麼 | 改哪些檔案 | 依賴 | 這一步的驗證 | 對應標準 |',
+  '|---|---|---|---|---|---|',
+  '| 1 | 改 a | `src/a.js`、`test/a.test.js` | 無 | node test/a.test.js | 1 |',
+  '| 2 | 改 b | `src/b.js` | 步驟 1 | node test/a.test.js | 1 |',
+  '',
+].join('\n'));
+git(['switch', '-q', '-c', 'fix/low-t'], r4);
+runLog(['--set', '等級=低', '--set', '計畫版本=1', '--set', '分支=fix/low-t', '--set', '狀態=實作中', '--set', '下一步=步驟 2：改 b', '[完成] 步驟 1：改 a'], r4, 'A');
+fs.mkdirSync(path.join(r4, 'src'), { recursive: true });
+fs.mkdirSync(path.join(r4, 'test'), { recursive: true });
+fs.writeFileSync(path.join(r4, 'src', 'a.js'), 'a\n');
+const lowMid = runLog(['--resume-check'], r4, 'A');
+check('低風險（commit=on、沒做 wip）已完成步驟 1 的未 commit 檔不被當異常，正確指向步驟 2',
+  lowMid.code === 0 && !lowMid.out.includes('異常差異') && lowMid.out.includes('步驟 2'), lowMid.out);
+
+// 同批分兩次修：第一次改非測試檔、第二次只改測試檔；判斷要看批次快照 r1，不是最新的子快照 r1-p2
+runLog(['--set', '等級=中', '--set', '狀態=待審查', '--set', '下一步=等 reviewer 結果',
+  '[審查 reviewer @abc1234] 結論：需修正', '[審查 reviewer] [major] src/a.js:1 問題一 → 要修', '[審查 reviewer] [major] test/a.test.js:1 問題二 → 要修'], r4, 'A');
+runLog(['--snapshot', 'r1'], r4, 'A');
+runLog(['--snapshot', 'r1-p1'], r4, 'A');
+fs.writeFileSync(path.join(r4, 'src', 'a.js'), 'a fixed\n');
+runLog(['--snapshot', 'r1-p2'], r4, 'A');
+fs.writeFileSync(path.join(r4, 'test', 'a.test.js'), 't\n');
+runLog(['[紀錄] 已修正 reviewer major：問題一 → 改 a', '[紀錄] 已修正 reviewer major：問題二 → 改測試'], r4, 'A');
+const subSnap = runLog(['--resume-check'], r4, 'A');
+check('同批有子快照時以批次快照 r1 判斷：動到非測試檔 src/a.js → 建議重審，不建議「不重審」',
+  subSnap.code === 0 && subSnap.out.includes('快照 r1 顯示動到非測試檔') && subSnap.out.includes('src/a.js') && !subSnap.out.includes('僅動測試檔'), subSnap.out);
+runLog(['[紀錄] 重審：reviewer'], r4, 'A');
+const subRe = runLog(['--resume-check'], r4, 'A');
+check('已記重審時建議的 --rereview 用批次快照 r1，不是子快照',
+  subRe.code === 0 && /--rereview r1\s*$/m.test(subRe.out), subRe.out);
+fs.rmSync(r4, { recursive: true, force: true });
+
+const r5 = mkRepo('doit-res5-');
+runLog(['--new', 'wait-t', '--set', '狀態=待使用者', '--set', '下一步=使用者放行參考檔讀取權限'], r5, 'A');
+const waitRef = runLog(['--resume-check'], r5, 'A');
+check('待使用者、計畫版本 0 但下一步不是釐清 → 照下一步欄，不說成階段 2 釐清',
+  waitRef.code === 0 && !waitRef.out.includes('釐清') && waitRef.out.includes('使用者放行參考檔讀取權限）向使用者確認'), waitRef.out);
+runLog(['--set', '下一步=等釐清回答'], r5, 'A');
+const waitClar = runLog(['--resume-check'], r5, 'A');
+check('待使用者、計畫版本 0 且下一步是釐清 → 重新列出釐清問題', waitClar.code === 0 && waitClar.out.includes('重新列出未回答的阻擋型釐清問題'), waitClar.out);
+fs.rmSync(r5, { recursive: true, force: true });
 done();

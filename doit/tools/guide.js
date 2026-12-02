@@ -19,7 +19,7 @@ const TIER_MAP = { '低': 'low', '中': 'medium', '高': 'high' };
 // 每個 guide 名稱對應要組合的 references 檔案（按順序串接）
 const GUIDE_MAP = {
   preflight: ['preflight'],
-  plan: ['tiering', 'plan-format'],
+  plan: ['tiering', 'plan-format', 'approval'],
   implement: ['implement'],
   review: ['review'],
   delivery: ['delivery'],
@@ -123,7 +123,7 @@ function nextGuideHint(status, tier, config) {
   if (status === lib.STATUS.APPROVED) {
     return (tier === '高' || (tier === '中' && config.implementer === 'medium'))
       ? '指引: 進入實作前請讀 log.js --guide implement'
-      : '指引: 低風險／主 context 實作，照階段 5 四拍進行';
+      : '指引: 進入實作前請讀 log.js --guide implement（主 context 自己做四拍）';
   }
   if (status === lib.STATUS.WAIT_REVIEW) {
     return tier === '低'

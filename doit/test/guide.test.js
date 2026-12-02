@@ -40,14 +40,15 @@ check('commit=on + pr=off 的 delivery 不含 commit=off 與 gh pr create',
   delOn.code === 0 && delOn.out.includes('交付 commit 失敗') && !delOn.out.includes('不做任何 commit') && !delOn.out.includes('gh pr create'), delOn.out);
 
 const planGuide = runLog(['--guide', 'plan'], repo, 'G');
-check('--guide plan 合併輸出 tiering 與 plan-format',
-  planGuide.code === 0 && planGuide.out.includes('# 風險分級') && planGuide.out.includes('# 任務檔與計畫格式'), planGuide.out);
+check('--guide plan 合併輸出 tiering、plan-format 與階段 4 批准規則（改選另一個選擇、附帶補充）',
+  planGuide.code === 0 && planGuide.out.includes('# 風險分級') && planGuide.out.includes('# 任務檔與計畫格式') &&
+  planGuide.out.includes('# 批准規則') && planGuide.out.includes('另一個選擇') && planGuide.out.includes('附帶補充'), planGuide.out);
 
-// 驗證低風險實際載入總量（SKILL.md + preflight + reporting + implement + delivery）≤ 19.5 KB
+// 驗證低風險實際載入總量（SKILL.md + preflight + reporting + implement + delivery）≤ 20.0 KB（0.2.36 補回主 context 偏離處理與「待使用者」回復規則後放寬 0.5 KB）
 const skillBytes = fs.statSync(path.join(PLUGIN, 'skills', 'go', 'SKILL.md')).size;
 const repOut = runLog(['--guide', 'reporting'], repo, 'G');
 const lowTotal = skillBytes + Buffer.byteLength(preLow.out) + Buffer.byteLength(repOut.out) + Buffer.byteLength(implLow.out) + Buffer.byteLength(delOn.out);
-check(`低風險實際載入總量 ≤ 19.5 KB（目前 ${(lowTotal / 1024).toFixed(1)} KB）`, lowTotal <= 19.5 * 1024, `${lowTotal}`);
+check(`低風險實際載入總量 ≤ 20.0 KB（目前 ${(lowTotal / 1024).toFixed(1)} KB）`, lowTotal <= 20 * 1024, `${lowTotal}`);
 
 const toRevLow = runLog(['--set', '狀態=待審查', '--set', '下一步=檢查門檻'], repo, 'G');
 check('低風險改待審查：自動輸出跳過審查改讀 --guide delivery 的指引',

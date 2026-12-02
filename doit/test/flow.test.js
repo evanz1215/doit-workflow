@@ -249,6 +249,13 @@ check('push 被擋', denied(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('
 check('merge 被擋', denied(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git merge feat/x'), tmp)));
 runLog(['--set', '狀態=實作中'], tmp);
 check('實作中 edit 專案檔放行', allowed(run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp)));
+runLog(['--set', '狀態=待使用者', '--set', '下一步=使用者決定步驟 1 受阻的處理方式'], tmp);
+const pausedEdit = run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp);
+check('實作中途停在待使用者：edit 被擋，訊息叫回到停下前的狀態、不說計畫尚未批准',
+  denied(pausedEdit) && denyMsg(pausedEdit).includes('狀態=實作中') && !denyMsg(pausedEdit).includes('計畫尚未批准'), denyMsg(pausedEdit));
+const pausedWip = run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git commit -m "wip: x"'), tmp);
+check('實作中途停在待使用者：wip commit 被擋，訊息寫任務暫停中', denied(pausedWip) && denyMsg(pausedWip).includes('任務暫停中'), denyMsg(pausedWip));
+runLog(['--set', '狀態=實作中', '--set', '下一步=步驟 1'], tmp);
 runLog(['--set', '狀態=待審查'], tmp);
 check('待審查 edit 專案檔放行（修審查意見）', allowed(run(path.join(HOOKS, 'guard-edit.js'), editEvent(srcFile), tmp)));
 check('待審查 交付 commit 仍被擋', denied(run(path.join(HOOKS, 'guard-commit.js'), bashEvent('git commit -m "feat: paging"'), tmp)));

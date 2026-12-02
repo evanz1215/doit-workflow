@@ -16,7 +16,7 @@ const help = runLog(['--help'], tmp);
 check('--help 成功且列出用法、plan-critic、verifier、下一步清空規則',
   help.code === 0 && /用法/.test(help.out) && /plan-critic/.test(help.out) && /verifier/.test(help.out) && /下一步會被清空/.test(help.out));
 const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
-check('plugin.json 版號格式正確（0.2.35）', pkg.version === '0.2.35', pkg.version);
+check('plugin.json 版號格式正確（0.2.36）', pkg.version === '0.2.36', pkg.version);
 
 console.log('\n[2] agents 結構與權限契約');
 for (const agent of ['reviewer', 'plan-critic', 'verifier']) {

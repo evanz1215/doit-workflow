@@ -32,6 +32,13 @@ if (!lib.ALL_STATUSES.includes(status)) {
 }
 
 if (lib.LOCKED_STATUSES.includes(status) && !unattendedLow) {
+  // 實作到一半停下等使用者：計畫早就批准過，要的是回到停下前的狀態，不是再批准一次
+  if (lib.everImplemented(task)) {
+    lib.denyPreToolUse(
+      `[doit] 任務 ${task.name} 狀態為「${status}」，實作暫停中，不得修改專案檔案 ${shown}。` +
+      `使用者回覆後先用 log.js --set 狀態=實作中 --set "下一步=…"（審查修正時是 狀態=待審查）回到停下前的狀態再改。`
+    );
+  }
   lib.denyPreToolUse(
     `[doit] 任務 ${task.name} 狀態為「${status}」，計畫尚未批准，不得修改專案檔案 ${shown}。` +
     `先取得使用者明確批准，並用 log.js --set 狀態=已批准 --set "下一步=做步驟 1" 更新任務檔。`

@@ -82,8 +82,10 @@ function resumeCheck(root, sessionKey, config) {
     lines.push(`斷點：等待批准計畫 v${planVer}`);
     lines.push('建議動作：重新提交批准請求卡片等使用者明確批准，不可直接開工');
   } else if (status === lib.STATUS.WAIT_USER) {
-    lines.push(planVer === 0 ? '斷點：階段 2 等待釐清回答（尚無計畫）' : '斷點：等待使用者決定');
-    lines.push(planVer === 0 ? '建議動作：重新列出未回答的阻擋型釐清問題等待回覆' : `建議動作：依「下一步」欄（${nextField || '檢視紀錄尾端'}）向使用者確認`);
+    // 待使用者有很多來源（釐清、讀不到參考檔、接續差異、受阻），只有下一步寫明是釐清才當階段 2
+    const clarify = planVer === 0 && nextField.includes('釐清');
+    lines.push(clarify ? '斷點：階段 2 等待釐清回答（尚無計畫）' : '斷點：等待使用者決定');
+    lines.push(clarify ? '建議動作：重新列出未回答的阻擋型釐清問題等待回覆' : `建議動作：依「下一步」欄（${nextField || '檢視紀錄尾端'}）向使用者確認`);
   } else if (status === lib.STATUS.EXPLORING) {
     lines.push('斷點：探索／寫計畫階段');
     lines.push(`建議動作：依「下一步」欄繼續（${nextField || '完成探索與計畫落檔'}）`);
@@ -93,7 +95,7 @@ function resumeCheck(root, sessionKey, config) {
       ? '建議動作：先開分支，再同一次 --set 分支=<名> --set 狀態=實作中 --set "下一步=步驟 1：…"'
       : '建議動作：執行 --set 狀態=實作中 --set "下一步=步驟 1：…" 後開始步驟 1');
   } else if (status === lib.STATUS.IMPLEMENTING) {
-    diagnoseImplementing(lines, steps, log, dirtyFiles, nextField, config);
+    diagnoseImplementing(lines, steps, log, dirtyFiles, nextField, config, tier);
   } else if (status === lib.STATUS.WAIT_REVIEW) {
     diagnoseReview(lines, root, task, tier, log);
   }
@@ -101,7 +103,7 @@ function resumeCheck(root, sessionKey, config) {
   return { code: 0, text: lines.join('\n') + '\n' };
 }
 
-function diagnoseImplementing(lines, steps, log, dirtyFiles, nextField, config) {
+function diagnoseImplementing(lines, steps, log, dirtyFiles, nextField, config, tier) {
   if (!steps) {
     lines.push(`斷點：實作中（無法解析計畫步驟表，工作目錄有 ${dirtyFiles.length} 個未 commit 檔）`);
     lines.push('建議動作：人工對照任務檔最新計畫與 git status 確認進度');
@@ -123,7 +125,8 @@ function diagnoseImplementing(lines, steps, log, dirtyFiles, nextField, config) 
 
   const allowedFiles = new Set();
   for (const s of activeSteps) s.files.forEach((f) => allowedFiles.add(f));
-  if (config.commit === 'off') {
+  // 低風險可不做 wip 檢查點，已完成步驟的檔案同樣還留在工作目錄
+  if (config.commit === 'off' || tier === '低') {
     for (const s of steps) if (doneSet.has(s.step)) s.files.forEach((f) => allowedFiles.add(f));
   }
 
@@ -179,8 +182,15 @@ function diagnoseReview(lines, root, task, tier, log) {
     if (needM > 0) unfixed.push(`${w} ${needM} 條 major`);
   }
 
+  // 這一批修正的批次快照＝這些審查者最後一輪結論之後的第一個快照；
+  // 不能取最新的：同批分次修改會再拍子快照（r1-p1、r1-p2），只看得到最後一小段變更
   const snaps = listSnapshots(root, task);
-  const latestSnap = snaps.length ? snaps[snaps.length - 1].label : '';
+  const batchSnapFor = (whos) => {
+    const after = Math.max(...whos.map((w) => log.reviews[w].lastIdx));
+    const hit = log.snapshots.find((s) => s.idx > after);
+    return hit ? hit.label : (snaps.length ? snaps[snaps.length - 1].label : '');
+  };
+  const latestSnap = batchSnapFor(required);
 
   if (unfixed.length) {
     let snapHint = '（無快照檔）';
@@ -203,7 +213,7 @@ function diagnoseReview(lines, root, task, tier, log) {
   const needReReview = required.filter((w) => log.reviews[w].reReviewDeclared);
   if (needReReview.length) {
     lines.push(`斷點：審查時間點 3（已記 [紀錄] 重審，尚缺新結論：${needReReview.join('、')}）`);
-    lines.push(`建議動作：只重派尚未回來的審查者（${needReReview.join('、')}），用 log.js --prompt <role> --rereview ${latestSnap || '<快照>'}`);
+    lines.push(`建議動作：只重派尚未回來的審查者（${needReReview.join('、')}），用 log.js --prompt <role> --rereview ${batchSnapFor(needReReview) || '<快照>'}`);
     return;
   }
 

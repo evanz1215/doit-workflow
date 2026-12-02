@@ -1,6 +1,6 @@
 # AI Agent 開發工作流設計稿 v0.1
 
-> 日期：2026-11-08。狀態：v0.2 已實作（見 `doit/`）；v0.3 之後尚未實作。v0.2.23 起是一個 session 一個任務、每個任務一個 git worktree；v0.2.29 起不再讀 `.doit/ACTIVE`。本文寫到 `.doit/ACTIVE` 與開分支的地方以第 0 節為準。
+> 日期：2026-11-08。狀態：v0.2 已實作（見 `doit/`）；v0.3 之後尚未實作。v0.2.23 起是一個 session 一個任務；v0.2.29 起不再讀 `.doit/ACTIVE`；v0.2.34 起移除內建 worktree 管理，一個目錄一次一個任務。本文寫到 `.doit/ACTIVE` 與開分支的地方以第 0 節為準。
 > 依據：`market-workflows-comparison.md` 的市面調查，以及已拍板的設計決定（見第 1 節）。
 
 ## 0. 實作現況（v0.2，2026-11-11）
@@ -24,12 +24,12 @@
 | Greenfield 模式與慣例檔 | 尚未實作（v0.4） |
 | 一律 commit；有 CI 才開 PR | 由 `/doit:init` 設定：`commit` 預設開、`pr` 預設關，存在 `.doit/config.json` |
 | 階段回報 3–5 行 | 分層：例行階段一行、要使用者看的節點（釐清疑問、批准、交付、停下）用卡片；交付卡片是最後一則訊息，檢討併在卡片最後一行。階段 emoji 🧰🔍❓📝✋🔨🧪👀📦💡，規則在 SKILL.md「階段回報」 |
-| （設計稿沒有） | v0.2.10 新增 guard-dirty（PostToolUse，實作開始前 Bash 指令跑完任務的 worktree 要乾淨，事後抓；v0.2.24 起改成實作開始前，Bash 指令執行期間不得改任務目錄的檔，PreToolUse 拍快照，PostToolUse／PostToolUseFailure 比對）；guard-commit 會解析 `bash\|sh\|zsh -c`、`pwsh -Command` 引號內的指令，並擋 `gh pr merge` |
+| （設計稿沒有） | v0.2.10 新增 guard-dirty（PostToolUse，實作開始前 Bash 指令跑完專案目錄要乾淨，事後抓；v0.2.24 起改成實作開始前，Bash 指令執行期間不得改任務目錄的檔，PreToolUse 拍快照，PostToolUse／PostToolUseFailure 比對）；guard-commit 會解析 `bash\|sh\|zsh -c`、`pwsh -Command` 引號內的指令，並擋 `gh pr merge` |
 | 同一時間只有一個任務，`.doit/ACTIVE` 記目前任務檔名 | v0.2.23 起一個 session 一個任務：每個 session 用自己的指標 `.doit/sessions/<session id>` 指向任務檔，不同 session 可以各自開任務。`/clear` 或重開後 session id 會換新，用 `/doit:resume`（`log.js --claim <任務檔名>`）接手。v0.2.29 起不再讀 `.doit/ACTIVE`，舊任務不搬遷 |
-| 階段 0 要求工作目錄乾淨；階段 5 開分支，在主目錄改檔 | v0.2.23 起每個任務一個 git worktree：`log.js --new` 建任務時就建 worktree（`.doit/worktrees/<任務檔名>`）與分支，任務檔多 `worktree` 欄；改檔、測試、commit 都在 worktree 裡做。主目錄有未 commit 的變更不停下。做完不自動刪 worktree，交付卡片附 `git merge <分支>` 與 `git worktree remove <路徑>` |
-| hooks 對有 ACTIVE 任務的專案一律生效 | hooks 只管擁有任務的 session，沒有任務的 session 不受限。guard-edit 在「實作中」之前擋主目錄與任務 worktree 的檔，實作中只放行任務的 worktree；guard-commit 另外要求 commit 做在任務的 worktree；guard-stop 只看這個 session 自己的任務；session-start 列出所有未結束任務 |
+| 階段 0 要求工作目錄乾淨；階段 5 開分支，在主目錄改檔 | 同設計稿（v0.2.23–0.2.33 曾內建每個任務一個 git worktree，v0.2.34 移除）。一個目錄一次一個任務；要同時做多個任務由使用者自行 `git worktree add` 開另一個目錄，每個 checkout 各自維護自己的 `.doit/` |
+| hooks 對有 ACTIVE 任務的專案一律生效 | hooks 只管擁有任務的 session，沒有任務的 session 不受限。guard-edit 在「實作中」之前擋專案目錄的檔（`.doit/` 與專案外的檔放行）；guard-stop 只看這個 session 自己的任務；session-start 列出所有未結束任務 |
 
-hooks 防的是流程漂移，不是刻意繞過。剩餘限制：用 Bash 改檔由 guard-dirty 事後抓，指令已執行；它檢查任務的目錄（有 worktree 是 worktree，沒有是主目錄），只在實作開始前（已批准，或鎖定狀態且還沒進過「實作中」），實作開始後回到鎖定狀態時抓不到；它只擋這個 session 的指令執行期間的變更（PreToolUse 拍快照，PostToolUse 與 PostToolUseFailure 比對），失敗的指令也檢查，指令開始前就有的變更（使用者或別的 session 改的）不擋；沒處理的變更會持續擋，直到檔案回到改動前的狀態，或使用者在對話中明確同意後用 `log.js --dirty-ok "<使用者原話>"` 清除。仍然擋不到或會誤判的情況：在 agent 指令執行的同一段時間被別人改的檔會被算到 agent 頭上（主目錄的檔不給還原指示）；跑過背景指令後退回整個目錄比對（off 模式下會再出現被別人的修改擋下的情況）；hook 本身逾時或當掉、或指令被中斷時沒有觸發 Post，那個指令的變更會漏掉；同一個 session 平行跑兩個指令時，兩個 Post 都把未解決清單讀出、改完再整份寫回，後寫的會蓋掉先寫的；有 worktree 的任務不檢查主目錄，所以 agent 在實作開始前用 Bash 改到主目錄的檔抓不到；安裝依賴或基準測試留下未被 gitignore 的產物會被擋，要使用者決定加進 `.gitignore` 或 `.git/info/exclude`。`/clear` 或重開 session 後 session id 會換新，任務在 `/doit:resume` 接手之前，新 session 不受 hooks 限制，只有 session-start 的提示。guard-commit 只檢查 `git commit` 的目標目錄（`-C` 與 hook 輸入的 `cwd`），不檢查 `push`／`merge` 指向哪裡；`--git-dir`、`--work-tree`、先 `cd` 回主目錄再 commit、`git -C` 給 Git Bash 形式路徑（`/c/Users/…`）或變數時判斷不了目標目錄（最後一種會被保守擋下）。`bash -lc` 等合寫旗標、pwsh 帶值的選項、`cmd /c git`、PowerShell `& git push`／`Start-Process git`、`eval`、腳本檔內呼叫 git、gh 帶值的選項（`gh --repo x pr merge`、`gh -R x pr merge`、`gh pr -R x merge`）、大寫 `GH pr merge` 擋不到。
+hooks 防的是流程漂移，不是刻意繞過。剩餘限制：用 Bash 改檔由 guard-dirty 事後抓，指令已執行；它檢查專案目錄，只在實作開始前（已批准，或鎖定狀態且還沒進過「實作中」），實作開始後回到鎖定狀態時抓不到；它只擋這個 session 的指令執行期間的變更（PreToolUse 拍快照，PostToolUse 與 PostToolUseFailure 比對），失敗的指令也檢查，指令開始前就有的變更（使用者或別的 session 改的）不擋；沒處理的變更會持續擋，直到檔案回到改動前的狀態，或使用者在對話中明確同意後用 `log.js --dirty-ok "<使用者原話>"` 清除。仍然擋不到或會誤判的情況：在 agent 指令執行的同一段時間被別人改的檔會被算到 agent 頭上；跑過背景指令後退回整個目錄比對（會再出現被別人的修改擋下的情況）；hook 本身逾時或當掉、或指令被中斷時沒有觸發 Post，那個指令的變更會漏掉；同一個 session 平行跑兩個指令時，兩個 Post 都把未解決清單讀出、改完再整份寫回，後寫的會蓋掉先寫的；安裝依賴或基準測試留下未被 gitignore 的產物會被擋，要使用者決定加進 `.gitignore` 或 `.git/info/exclude`。`/clear` 或重開 session 後 session id 會換新，任務在 `/doit:resume` 接手之前，新 session 不受 hooks 限制，只有 session-start 的提示。guard-commit 以 `-C` 與 hook 輸入的 `cwd` 判斷 commit／push／merge 是否指向專案外；`--git-dir`、`--work-tree`、先 `cd` 到別處再執行、`git -C` 給 Git Bash 形式路徑（`/c/Users/…`）或變數時判斷不了目標目錄（最後一種會被保守擋下）。`bash -lc` 等合寫旗標、pwsh 帶值的選項、`cmd /c git`、PowerShell `& git push`／`Start-Process git`、`eval`、腳本檔內呼叫 git、gh 帶值的選項（`gh --repo x pr merge`、`gh -R x pr merge`、`gh pr -R x merge`）、大寫 `GH pr merge` 擋不到。
 
 ## 1. 已拍板的決定
 
@@ -114,7 +114,7 @@ Greenfield 專案做完第一個任務後，後續任務自然落回 brownfield 
 
 ### 階段 0：前置檢查
 
-- 必須是 git repo，工作目錄乾淨（排除 `.doit/` 後 `git status --porcelain` 為空）。不乾淨就停，請使用者自己處理。（實作現況見第 0 節：不要求乾淨，任務在自己的 worktree 做。）
+- 必須是 git repo，工作目錄乾淨（排除 `.doit/` 後 `git status --porcelain` 為空）。不乾淨就停，請使用者自己處理。
 - 確認 `.doit/` 已在 `.git/info/exclude`；沒有就加。
 - 記下 base 分支與起始 SHA。所有「完整變更」的比較以起始 SHA 為基準。
 - 讀 `CLAUDE.md`、`AGENTS.md`、`README.md`、`CONTRIBUTING.md`，整理相關慣例。
@@ -166,7 +166,7 @@ Greenfield 專案做完第一個任務後，後續任務自然落回 brownfield 
 
 ### 階段 5：實作
 
-- 開分支 `<type>/<kebab-name>`，type 為 feat / fix / refactor / test / perf / chore。（實作現況見第 0 節：分支與 worktree 在階段 0 建任務時就建好。）
+- 開分支 `<type>/<kebab-name>`，type 為 feat / fix / refactor / test / perf / chore。
 - 逐步做，每步做完跑該步的驗證。
 - 中高風險每步做一次檢查點 commit（訊息前綴 `wip:`），失敗可回退。
 - **高風險**：每步派一個 fresh `doit:implementer` subagent，只給該步的目標、相關檔案、驗證方式，不給整個對話。做完回報 diff 摘要與驗證結果。
@@ -241,7 +241,6 @@ Greenfield 專案做完第一個任務後，後續任務自然落回 brownfield 
 <repo>/.doit/            # 不進 git
   ACTIVE                       # 目前任務檔名，一行（實作現況：v0.2.29 起不再讀，見第 0 節）
   sessions/<session id>        # 實作現況：每個 session 的指標，內容是任務檔名
-  worktrees/<任務檔名>/        # 實作現況：每個任務的 git worktree
   tasks/<YYYYMMDD>-<slug>.md   # 任務檔
   LESSONS.md                   # 專案教訓
 
@@ -286,7 +285,7 @@ base: main
 
 ## 8. 接續
 
-`/doit` 不帶參數，或任何時候 `/doit resume`（實作現況見第 0 節：讀這個 session 的指標，沒有就用 `--claim` 接手別的 session 留下的任務；檢查對象是任務的 worktree）：
+`/doit` 不帶參數，或任何時候 `/doit resume`（實作現況見第 0 節：讀這個 session 的指標，沒有就用 `--claim` 接手別的 session 留下的任務）：
 
 1. 讀 `ACTIVE`（實作現況：這個 session 的指標），找到狀態不是完成／中止的任務檔。
 2. 檢查：目前在正確分支、起始 SHA 是 HEAD 的祖先、工作目錄狀態與紀錄相符。不符就回報差異，不自動修。

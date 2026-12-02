@@ -12,7 +12,7 @@
 | major | **預設要修**。不採納須同時做到：理由具體到這個專案、任務檔記 `→ 不採納：<理由>`、給使用者的回報逐條列出意見與理由（plan-critic 列批准請求，verifier／reviewer 列交付回報）。 |
 | minor | verifier／reviewer 的 minor **預設記下**（`→ 記下`）列進交付回報；要修的跟 blocker／major 同批修，不單獨開輪、不觸發重審。重審回來的 minor 一律記下。plan-critic 的 minor 可直接改進計畫。 |
 
-- **重審條件（verifier 與 reviewer）**：只有修了 blocker／major 且 `log.js --diff-check <批次快照>` 回報 `動到測試以外的檔案: 是` 才重審；只動測試檔就記 `[紀錄] 不重審：只動測試檔`，主流程重跑受影響驗證記 `[證據 標準N]`。
+- **重審條件（verifier 與 reviewer）**：只有修了 blocker／major 且動到測試以外的檔案才重審，判定與紀錄照下方「修正與重審路徑」第 3 點。
 - **審查紀錄 `@<sha>`**：寫紀錄前單獨跑 `git rev-parse --short HEAD`，不要憑印象填。
 
 <!-- when: tier=high -->
@@ -22,7 +22,7 @@
 
 1. 產生 prompt：`node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --prompt plan-critic`（第二輪加 `--rereview "<改過的節>"`），前景呼叫 `doit:plan-critic`。
 2. 記進任務檔：`[審查 plan-critic @v<N>] 結論：可送批准 | 需修改`，逐條 `[審查 plan-critic] [blocker|major|minor] <意見> → <已修改：… | 不採納：理由 | 記下>`。
-3. 使用者還沒看過計畫，直接改 `## 計畫 v<N>` 本身不開新版本，改完記 `[紀錄] 依 plan-critic 修改計畫 v<N>：<改了什麼>`。漏列呼叫者若改變等級，照 `tiering.md` 只升不降。
+3. 使用者還沒看過計畫，直接改 `## 計畫 v<N>` 本身不開新版本，改完記 `[紀錄] 依 plan-critic 修改計畫 v<N>：<改了什麼>`。
 4. 最多兩輪；兩輪後仍有未修 blocker，照常送批准但把未解決意見列在批准請求交使用者決定。
 <!-- /when -->
 

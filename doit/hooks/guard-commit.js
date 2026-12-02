@@ -116,7 +116,9 @@ if (found.push || found.merge) {
 
 if (found.wip) {
   if (lib.LOCKED_STATUSES.includes(status)) {
-    lib.denyPreToolUse(`[doit] 計畫尚未批准（狀態「${status}」），不得 commit。`);
+    lib.denyPreToolUse(lib.everImplemented(task)
+      ? `[doit] 任務暫停中（狀態「${status}」），不得 commit。使用者回覆後先用 log.js 把狀態設回停下前的狀態（實作中或待審查）並帶下一步。`
+      : `[doit] 計畫尚未批准（狀態「${status}」），不得 commit。`);
   }
   lib.allow();
 }

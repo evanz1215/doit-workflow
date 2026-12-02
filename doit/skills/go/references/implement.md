@@ -1,7 +1,7 @@
 # 實作與 fresh implementer 派工
 
 <!-- when: use_implementer=off -->
-目前任務由**主 context 自己做四拍**：只改該步清單檔案 → 跑該步驗證 → 記 `[完成]`／`[證據]` 並更新下一步 → 中風險以上做 `wip:` commit（`commit=off` 略過）。每步完成輸出一行回報；同一步連續失敗 3 次停下交使用者。實作中升級到要派 implementer 時，後續未做步驟改派 implementer。
+目前任務由**主 context 自己做四拍**：只改該步清單檔案 → 跑該步驗證 → 記 `[完成]`／`[證據]` 並更新下一步 → 中風險以上做 `wip:` commit（`commit=off` 略過）。每步完成輸出一行回報；同一步連續失敗 3 次停下交使用者。碰到計畫沒涵蓋的情況：小偏差記 `[紀錄]` 繼續；要改做法、範圍、資料結構的，停下回階段 3 重提計畫。實作中升級到要派 implementer 時，`--set 等級` 後重讀 `log.js --guide implement`（派工做法會出現），後續未做步驟改派 implementer。
 <!-- /when -->
 
 <!-- when: use_implementer=on -->
@@ -62,7 +62,7 @@
 <!-- /when -->
 <!-- when: tier=medium,high -->
 3. **核對與紀錄**：跑 `log.js --diff-check <該次快照> --allow <意見檔案>` 確認無範圍外變更（含未追蹤檔），重跑驗證並確認測試有效後，記 `[紀錄] 已修正 <審查者> <等級>：<摘要> → <改法>` 與 `[證據 標準N]`。不做 wip commit。
-4. **判定重審**：整批修完跑 `log.js --diff-check <批次標籤>`：`動到測試以外的檔案: 是` → 記 `[紀錄] 重審：verifier、reviewer`（中風險 `[紀錄] 重審：reviewer`）並重審；`否` → 記 `[紀錄] 不重審：只動測試檔`，重跑受影響驗證記 `[證據 標準N]`。
+4. **判定重審**：整批修完照 `log.js --guide review`「修正與重審路徑」第 3 點，跑 `log.js --diff-check <批次標籤>`（用整批的標籤，不是子快照）判定並記錄。
 <!-- /when -->
 
 ## 接續
