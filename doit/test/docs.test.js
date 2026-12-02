@@ -89,7 +89,8 @@ check('tiering.md 寫明為什麼只有破壞相容才算高（出錯落在 repo
 check('tiering.md 寫明為什麼不確定時取高（兩邊代價不對稱）', /不確定時取較高的那一級[^\n]*理由：[^\n]*不對稱/.test(tieringRules), tieringRules);
 check('review.md 意見分級表後寫明 blocker／major／minor 處理方式的理由',
   /^理由：/m.test(afterGrades) && ['blocker', 'major', 'minor'].every((w) => afterGrades.includes(w)), afterGrades);
-check('review.md 重審條件寫明為什麼只動測試檔不重審', /\*\*重審條件[^\n]*理由：[^\n]*只動測試檔/.test(reviewText));
+check('review.md 重審條件寫明為什麼只動測試檔不重審、修 blocker／major 動到其他檔要重審',
+  /\*\*重審條件[^\n]*理由：[^\n]*只動測試檔[^\n]*blocker／major/.test(reviewText), reviewText);
 check('approval.md 寫明為什麼只有明確同意才算（批准後 hooks 放行改檔）', /只有明確同意才算[^\n]*理由：[^\n]*hooks/.test(approvalText), approvalText);
 check('SKILL.md 階段 3 plan-critic 寫明第 2 輪有條件', !goSkill.includes('審 ≤ 2 輪') && goSkill.includes('第 2 輪有條件'));
 const STAGE_EMOJI = ['🧰', '🔍', '❓', '📝', '✋', '🔨', '🧪', '👀', '📦', '💡'];
