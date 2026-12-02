@@ -73,5 +73,18 @@ fs.utimesSync(r1Json, oldTime, oldTime);
 run(path.join(HOOKS, 'guard-dirty.js'), { hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: repo, session_id: 'Z', tool_use_id: 'toolu_clean1', tool_input: { command: 'ls' } }, repo);
 check('超過 48 小時的審查快照不被 guard-dirty cleanup 誤刪', fs.existsSync(r1Json));
 
+// 7. --allow 可重複帶：每個旗標的清單接在一起
+runLog(['--snapshot', 'r2-allow'], repo, 'S');
+fs.writeFileSync(path.join(repo, 'src', 'app.js'), 'exports.x = 3;\n');
+fs.writeFileSync(path.join(repo, 'test', 'app.test.js'), 'test(3);\n');
+const aMulti = runLog(['--diff-check', 'r2-allow', '--allow', 'src/app.js', '--allow', 'test/app.test.js'], repo, 'S');
+check('--allow 重複帶兩次：兩個檔都算允許，exit 0', aMulti.code === 0 && !aMulti.err.includes('範圍外檔案') && !aMulti.out.includes('範圍外檔案'), aMulti.out + aMulti.err);
+const aComma = runLog(['--diff-check', 'r2-allow', '--allow', 'src/app.js,test/app.test.js'], repo, 'S');
+check('--allow 單一旗標逗號分隔照舊 exit 0', aComma.code === 0, aComma.out + aComma.err);
+const aOne = runLog(['--diff-check', 'r2-allow', '--allow', 'src/app.js'], repo, 'S');
+check('--allow 只帶一個檔時另一個是範圍外，exit 1', aOne.code === 1 && aOne.err.includes('範圍外檔案：test/app.test.js'), aOne.err);
+const aTail = runLog(['--diff-check', 'r2-allow', '--allow', 'src/app.js', '--allow'], repo, 'S');
+check('--allow 尾端缺值仍 exit 1 並報原錯誤', aTail.code === 1 && aTail.err.includes('--allow 需要允許檔案清單'), aTail.err);
+
 fs.rmSync(repo, { recursive: true, force: true });
 done();

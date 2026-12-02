@@ -91,6 +91,16 @@ check('implementer --fix：含修審查意見、全部步驟已完成與指定�
   imFix.code === 0 && imFix.out.includes('## 這一步（修審查意見）') && imFix.out.includes('漏判 NaN') &&
   imFix.out.includes('全部步驟已完成') && imFix.out.includes('src/pay.js,test/pay.test.js'), imFix.out + imFix.err);
 check('implementer --fix：含「## 做法」與做法原文', imFix.out.includes('## 做法\n新增 `src/pay.js` 與測試。'), imFix.out);
+check('implementer 單一 --fix：意見原樣帶入，不加編號也不加「共 1 條」',
+  imFix.out.includes('[reviewer] src/pay.js:5 漏判 NaN') && !imFix.out.includes('1. [reviewer]') && !imFix.out.includes('共 1 條'), imFix.out);
+
+const imFix2 = runLog(['--prompt', 'implementer', '--fix', '意見甲', '--fix', '意見乙'], repo, 'P');
+check('implementer 多個 --fix：全部保留，依序編號、每條一行',
+  imFix2.code === 0 && imFix2.out.includes('共 2 條，全部都要修：\n1. 意見甲\n2. 意見乙'), imFix2.out + imFix2.err);
+const fixTailMissing = runLog(['--prompt', 'implementer', '--fix', '甲', '--fix'], repo, 'P');
+check('--fix 尾端缺值仍 exit 1 並報原錯誤', fixTailMissing.code === 1 && fixTailMissing.err.includes('--fix 需要意見原文'), fixTailMissing.err);
+const fixEmpty = runLog(['--prompt', 'implementer', '--fix', ''], repo, 'P');
+check('--fix 空字串仍 exit 1 並報原錯誤', fixEmpty.code === 1 && fixEmpty.err.includes('--fix 需要意見原文'), fixEmpty.err);
 
 // 3. verifier 與 reviewer（首審：高風險自動加平行提示行；嚴格零洩漏）
 const v1 = runLog(['--prompt', 'verifier'], repo, 'P');
