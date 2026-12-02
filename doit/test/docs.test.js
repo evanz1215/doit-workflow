@@ -59,7 +59,19 @@ const goSkill = fs.readFileSync(path.join(skillsDir, 'go', 'SKILL.md'), 'utf8');
 check('SKILL.md 階段 5：已在非主幹分支時直接另開、不另外問', !goSkill.includes('問是否沿用') && goSkill.includes('直接從目前分支另開、不另外問'));
 check('reporting.md 批准請求列出分支安排',
   fs.readFileSync(path.join(skillsDir, 'go', 'references', 'reporting.md'), 'utf8').includes('分支安排（要開的分支名'));
-const STAGE_EMOJI = ['🧰', '🔍', '❓', '📝', '✋', '🔨', '🧪', '👀', '📦', '💡'];
+const tiering = fs.readFileSync(path.join(skillsDir, 'go', 'references', 'tiering.md'), 'utf8');
+const ifaceRow = tiering.split(/\r?\n/).find((l) => l.startsWith('| 改對外介面')) || '';
+check('tiering.md 高風險「對外介面」只算破壞相容，例子列出五種形式',
+  ifaceRow.includes('破壞相容') && ['移除', '改名', '語意', '預設值', '收緊輸入驗證'].every((w) => ifaceRow.includes(w)), ifaceRow);
+const compat = (tiering.split('## 對外介面：相容與否')[1] || '').split(/\n## /)[0];
+const bulletsUnder = (label) => ((compat.split(label)[1] || '').split(/\n\n/)[0].match(/^- /gm) || []).length;
+check('tiering.md「對外介面：相容與否」算高與不算高各至少 2 條例子，不算高含旗標可重複帶並寫明照中／低條件判',
+  bulletsUnder('**算高**') >= 2 && bulletsUnder('**不算高**') >= 2 && compat.includes('可以重複帶') && compat.includes('照中／低風險條件判'), compat);
+check('tiering.md 寫明拿不準是否相容時取高', /拿不準[^\n]*取高/.test(compat), compat);
+for (const f of [path.join(skillsDir, 'plan', 'SKILL.md'), path.join(PLUGIN, '..', 'workflow-design.md')]) {
+  check(`${path.basename(path.dirname(f))}/${path.basename(f)} 的對外介面寫法改成破壞相容`, fs.readFileSync(f, 'utf8').includes('破壞相容'));
+}
+const STAGE_EMOJI =['🧰', '🔍', '❓', '📝', '✋', '🔨', '🧪', '👀', '📦', '💡'];
 check('go/SKILL.md 或 references 涵蓋十個階段 emoji',
   STAGE_EMOJI.every((e) => (goSkill + walkMd(path.join(skillsDir, 'go', 'references')).map((f) => fs.readFileSync(f, 'utf8')).join('\n')).includes(e)));
 
