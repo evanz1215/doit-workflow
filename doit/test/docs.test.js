@@ -60,10 +60,9 @@ check('SKILL.md 階段 5：已在非主幹分支時直接另開、不另外問',
 check('reporting.md 批准請求列出分支安排',
   fs.readFileSync(path.join(skillsDir, 'go', 'references', 'reporting.md'), 'utf8').includes('分支安排（要開的分支名'));
 const tiering = fs.readFileSync(path.join(skillsDir, 'go', 'references', 'tiering.md'), 'utf8');
-const ifaceRow = tiering.split(/\r?\n/).find((l) => l.startsWith('| 改對外介面')) || '';
-check('tiering.md 高風險「對外介面」只算破壞相容，例子列出五種形式',
-  ifaceRow.includes('破壞相容') && ['移除', '改名', '語意', '預設值', '收緊輸入驗證'].every((w) => ifaceRow.includes(w)), ifaceRow);
-const compat = (tiering.split('## 對外介面：相容與否')[1] || '').split(/\n## /)[0];
+const ifaceRows = tiering.split(/\r?\n/).filter((l) => l.startsWith('| 改對外介面'));
+check('tiering.md 高風險「對外介面」只算破壞相容，每一列都列出五種形式',
+  ifaceRows.length > 0 && ifaceRows.every((r) => r.includes('破壞相容') && ['移除', '改名', '語意', '預設值', '收緊輸入驗證'].every((w) => r.includes(w))), ifaceRows.join('\n'));const compat = (tiering.split('## 對外介面：相容與否')[1] || '').split(/\n## /)[0];
 const bulletsUnder = (label) => ((compat.split(label)[1] || '').split(/\n\n/)[0].match(/^- /gm) || []).length;
 check('tiering.md「對外介面：相容與否」算高與不算高各至少 2 條例子，不算高含旗標可重複帶並寫明照中／低條件判',
   bulletsUnder('**算高**') >= 2 && bulletsUnder('**不算高**') >= 2 && compat.includes('可以重複帶') && compat.includes('照中／低風險條件判'), compat);
@@ -74,6 +73,7 @@ for (const f of [path.join(skillsDir, 'plan', 'SKILL.md'), path.join(PLUGIN, '..
 const critic = (fs.readFileSync(path.join(skillsDir, 'go', 'references', 'review.md'), 'utf8').split('## 1. 計畫審查')[1] || '').split('\n## ')[0];
 check('review.md plan-critic 第 2 輪有條件：blocker 或 major 改到做法／實作步驟才跑，否則記一行理由直接送批准',
   /第 1 輪有 blocker/.test(critic) && /major[^\n]*「做法」或「實作步驟」/.test(critic) && critic.includes('[紀錄] plan-critic 不跑第 2 輪：'), critic);
+check('review.md plan-critic 寫明 major 不採納也不跑第 2 輪', /其餘（[^）]*major 不採納/.test(critic), critic);
 check('review.md plan-critic 保留最多兩輪與未修 blocker 照常送批准', critic.includes('最多兩輪') && /未修 blocker[^\n]*照常送批准/.test(critic), critic);
 check('review.md plan-critic 附兩個歷史例子（review-fixes 要跑、prompt-fix-allow-repeatable 不跑）',
   /20261130-review-fixes[^\n]*要跑/.test(critic) && /20261202-prompt-fix-allow-repeatable[^\n]*不跑/.test(critic), critic);
