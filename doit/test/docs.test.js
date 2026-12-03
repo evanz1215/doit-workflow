@@ -19,7 +19,7 @@ check('--help 成功且列出用法、plan-critic、verifier、下一步清空�
 const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
 check('--help 完成門檻寫明逐條檢查驗收標準與退回舊規則的條件',
   /驗收標準表的每個編號/.test(help.out) && /解析不到驗收標準表時退回至少一行/.test(help.out), help.out);
-check('plugin.json 版號格式正確（0.2.45）', pkg.version === '0.2.45', pkg.version);
+check('plugin.json 版號格式正確（0.2.46）', pkg.version === '0.2.46', pkg.version);
 check('--help 寫明新版沒寫驗收標準節時沿用前一版', /該版沒寫這節時沿用前一版/.test(help.out), help.out);
 const approvalText = fs.readFileSync(path.join(PLUGIN, 'skills', 'go', 'references', 'approval.md'), 'utf8');
 check('approval.md 規定新版有改到的小節要整節重寫，並舉只列標準 4 的反例',
@@ -50,6 +50,11 @@ check('implementer frontmatter name 一致且具備 Edit/Write/Bash',
   /^name:\s*implementer\s*$/m.test(implFm) && ['Edit', 'Write', 'Bash'].every((t) => new RegExp(`^tools:.*\\b${t}\\b`, 'm').test(implFm)));
 check('implementer 規定不 commit、不碰 .doit/、Bash 一次一條指令',
   implAgent.includes('git commit') && implAgent.includes('.doit/') && implAgent.includes('Bash 一次呼叫只跑一條指令'));
+for (const [agent, ban] of [['implementer', '不讀寫 `.doit/` 下的任何檔案'], ['plan-critic', '不讀 `.doit/` 下的任何檔案'], ['reviewer', '不讀 `.doit/` 下的任何檔案'], ['verifier', '不讀 `.doit/` 下的任何檔案']]) {
+  const t = fs.readFileSync(path.join(PLUGIN, 'agents', `${agent}.md`), 'utf8');
+  check(`agents/${agent}.md 保留 .doit/ 禁止句並加上派工 prompt 檔的唯一例外`,
+    t.includes(ban) && t.includes('派工 prompt 叫你先讀的那一個 `.doit/prompts/` 檔') && t.includes('不列目錄、不讀其他 prompt 檔') && t.includes('讀不到就回報受阻'), agent);
+}
 
 console.log('\n[3] skills 結構與觸發限制契約');
 const skillsDir = path.join(PLUGIN, 'skills');
@@ -91,6 +96,13 @@ check('review.md 意見分級表後寫明 blocker／major／minor 處理方式�
   /^理由：/m.test(afterGrades) && ['blocker', 'major', 'minor'].every((w) => afterGrades.includes(w)), afterGrades);
 check('review.md 重審條件寫明為什麼只動測試檔不重審、修 blocker／major 動到其他檔要重審',
   /\*\*重審條件[^\n]*理由：[^\n]*只動測試檔[^\n]*blocker／major/.test(reviewText), reviewText);
+const PROMPT_AS_IS = '把 `--prompt` 印出的內容原樣當 Agent 的 prompt（一般是一行讀檔指示，退回時是完整 prompt）';
+const implText = implLines.join('\n');
+for (const [name, t] of [['implement.md', implText], ['review.md', reviewText]]) {
+  check(`${name} 寫明 --prompt 輸出原樣當 Agent prompt、讀不到加 --stdout 重派`,
+    t.includes(PROMPT_AS_IS) && /讀不到[^\n]*加 `--stdout` 重派/.test(t), name);
+}
+check('review.md 仍寫明不要手貼或給任務檔路徑', reviewText.includes('不要手貼或給任務檔路徑'));
 check('approval.md 寫明為什麼只有明確同意才算（批准後 hooks 放行改檔）', /只有明確同意才算[^\n]*理由：[^\n]*hooks/.test(approvalText), approvalText);
 const RETRO_RULE = '高風險必做；中／低風險有 `[錯誤]` 才做';
 const goRefs = walkMd(path.join(skillsDir, 'go', 'references'));

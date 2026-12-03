@@ -17,6 +17,7 @@
    node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --prompt implementer --step <N>
    ```
    平行派工加 `--parallel "<同批編號>"`；重派每次失敗加 `--tried "<diff 事實 → 失敗關鍵行>"`（可重複）。
+   把 `--prompt` 印出的內容原樣當 Agent 的 prompt（一般是一行讀檔指示，退回時是完整 prompt），不加字、不改寫。subagent 回報讀不到就加 `--stdout` 重派（印完整內容，記 `[紀錄]`，不算失敗次數）。
 3. 模型：`implementer_model` 為 `inherit` 時不帶 `model`；其餘值原樣帶入，被拒時不帶 `model` 重派一次並記 `[紀錄]`。
 
 ## 平行派工
@@ -24,7 +25,7 @@
 **條件**（拿不準就依序）：步驟表有「依賴」欄，同批每步依賴皆已完成、「改哪些檔案」兩兩不交集、驗證為窄驗證。
 
 1. `--set "下一步=步驟 N、M（平行）：等 implementer 回報後核對"`，各輸出一行派工通知（註明「與步驟 M 平行」）。
-2. 各用 `log.js --prompt implementer --step <K> --parallel "<N,M>"` 產生 prompt，**同一則訊息**發多個前景 Agent 呼叫。
+2. 各用 `log.js --prompt implementer --step <K> --parallel "<N,M>"` 產生 prompt（各自原樣當 prompt），**同一則訊息**發多個前景 Agent 呼叫。
 3. **整批回來依編號核對**：範圍看 `git status --porcelain` 是否全在聯集內且可歸屬。若有一步沒過，整批先不記錄不 commit，過了的步驟不重派，沒過的**單獨**重派（「下一步」留「（平行）」，失敗次數各自算）。
 4. **整批核對過後跑合併驗證**：跑基準相關測試，記 `[紀錄] 步驟 N、M 平行批次合併驗證：<結果>`。若單步過但合併失敗，記 `[錯誤 來源：agent 分類：流程]` 與偏離紀錄，單獨重派後面步驟，之後全改依序。
 5. **依編號逐一第 3、4 拍**：記 `[完成]`／`[證據]`，只 `git add <該步檔案>` 再 `git commit -m "wip: 步驟 N …"`（`commit=off` 略過），各輸出一行回報。
@@ -55,7 +56,7 @@
 1. **拍快照**：整批修正前跑 `log.js --snapshot <批次標籤> --note "<意見摘要>"`；同批分多次修改時，每次前再拍子快照（如 `r1-p1`、`r1-p2`）。
 <!-- /when -->
 <!-- when: tier=medium,high use_implementer=on -->
-2. **合併去重派工**：高風險 verifier 與 reviewer 意見合併去重（同一問題只派一次，通過後兩邊各記修正行）；改同批檔案可併派，互不相干分開派。用 `log.js --prompt implementer --fix "<意見>" --files "<檔>" --verify "<驗證>"`（多條意見各帶一次 `--fix`；重派帶 `--tried`，失敗計數另起滿 3 次 `--set 狀態=待使用者 --set "下一步=使用者決定如何處理審查意見"`）。minor 預設記下，要修的併進同批。
+2. **合併去重派工**：高風險 verifier 與 reviewer 意見合併去重（同一問題只派一次，通過後兩邊各記修正行）；改同批檔案可併派，互不相干分開派。用 `log.js --prompt implementer --fix "<意見>" --files "<檔>" --verify "<驗證>"`（多條意見各帶一次 `--fix`；輸出照「呼叫 implementer」第 2 點原樣當 prompt；重派帶 `--tried`，失敗計數另起滿 3 次 `--set 狀態=待使用者 --set "下一步=使用者決定如何處理審查意見"`）。minor 預設記下，要修的併進同批。
 <!-- /when -->
 <!-- when: tier=medium,high use_implementer=off -->
 2. **主 context 直接修正**：目前設定不派 implementer，由主 context 只改意見指到的檔案與對應測試檔（連續失敗 3 次 `--set 狀態=待使用者 --set "下一步=使用者決定如何處理審查意見"`）。minor 預設記下，要修的併進同批。
