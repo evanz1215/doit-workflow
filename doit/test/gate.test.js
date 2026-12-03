@@ -165,6 +165,11 @@ const [pipeStep] = parseStepsTable(parseSections(['## 計畫 v1', '### 實作步
   '| 1 | 支援 `--mode a\\|b` 參數 | `src/cli.js` | 無 | `npm test` pass 10 | 1 |', ''].join('\n')).latestPlan);
 check('步驟表儲存格裡的 \\| 不當分隔：檔案、驗證、對應標準欄位不錯位，內容還原成 |',
   pipeStep.what === '支援 `--mode a|b` 參數' && JSON.stringify(pipeStep.files) === '["src/cli.js"]' && pipeStep.verify === '`npm test` pass 10' && JSON.stringify(pipeStep.criteriaNums) === '[1]', JSON.stringify(pipeStep));
+const critOf = (cell) => parseStepsTable(parseSections(['## 計畫 v1', '### 實作步驟', '| 步 | 做什麼 | 改哪些檔案 | 依賴 | 驗證 | 對應標準 |', '|---|---|---|---|---|---|',
+  `| 1 | x | a.js | 無 | t | ${cell} |`, ''].join('\n')).latestPlan)[0].criteriaNums.join(',');
+check('對應標準的範圍展開：1–7, 11／8-10／2 ~ 4 逐一列出，7–5 與 1, 2 維持原樣',
+  critOf('1–7, 11') === '1,2,3,4,5,6,7,11' && critOf('8-10') === '8,9,10' && critOf('2 ~ 4') === '2,3,4' && critOf('7–5') === '7,5' && critOf('1, 2') === '1,2',
+  ['1–7, 11', '8-10', '2 ~ 4', '7–5', '1, 2'].map(critOf).join(' | '));
 const r5d = evMsg(gateProblems(F, at('[紀錄] x'), false, [1, 2]));
 check('多條都缺時列在同一條訊息', r5d.startsWith('缺證據：標準 1、標準 2 沒有對應'), r5d);
 const r6 = evMsg(gateProblems(F, at('[紀錄] x'), false));

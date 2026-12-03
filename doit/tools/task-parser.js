@@ -105,7 +105,12 @@ function parseStepsTable(plan) {
     const depRaw = iDeps >= 0 ? (cells[iDeps] || '') : '';
     const deps = /無|^-$/.test(depRaw) ? [] : [...depRaw.matchAll(/\d+/g)].map((m) => Number(m[0]));
     const critRaw = iCrit >= 0 ? (cells[iCrit] || '') : '';
-    const criteriaNums = [...critRaw.matchAll(/\d+/g)].map((m) => Number(m[0]));
+    const criteriaNums = [...critRaw.matchAll(/(\d+)(?:\s*[-–—~～]\s*(\d+))?/g)].flatMap((m) => {
+      const a = Number(m[1]);
+      const b = Number(m[2]);
+      // 寫反的範圍不猜意圖，照舊只取兩端
+      return m[2] && b >= a ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : m[2] ? [a, b] : [a];
+    });
     steps.push({
       step,
       what: iWhat >= 0 ? (cells[iWhat] || '') : '',

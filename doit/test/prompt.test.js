@@ -220,4 +220,17 @@ check('標準11：--help 的 --prompt 說明寫出預設寫 .doit/prompts/ 與 -
   helpPrompt.includes('.doit/prompts/') && helpPrompt.includes('--stdout'), helpPrompt);
 
 fs.rmSync(repo, { recursive: true, force: true });
+
+console.log('\n[P3] 步驟表「對應標準」寫範圍時，implementer prompt 帶出範圍內每一條');
+const rRepo = mkRepo('doit-prompt-range-');
+runLog(['--new', 'range', '--set', '類型=fix', '--set', '下一步=探索'], rRepo, 'P');
+fs.appendFileSync(tfile('range', rRepo), ['', '## 計畫 v1', '', '### 驗收標準', '| # | 標準 | 怎麼證明 | 對應需求 |', '|---|---|---|---|',
+  '| 1 | 標準甲 | t | x |', '| 2 | 標準乙 | t | x |', '| 3 | 標準丙 | t | x |', '| 4 | 標準丁 | t | x |', '',
+  '### 實作步驟', '| 步 | 做什麼 | 改哪些檔案 | 依賴 | 這一步的驗證 | 對應標準 |', '|---|---|---|---|---|---|',
+  '| 1 | 做 | `a.js` | 無 | t | 1–3 |', '| 2 | 做 | `b.js` | 步驟 1 | t | 4 |', ''].join('\n'));
+runLog(['--set', '計畫版本=1'], rRepo, 'P');
+const rp = runLog(['--prompt', 'implementer', '--step', '1', '--stdout'], rRepo, 'P');
+check('對應標準「1–3」帶出標準 1、2、3，不帶標準 4',
+  rp.code === 0 && ['標準甲', '標準乙', '標準丙'].every((s) => rp.out.includes(s)) && !rp.out.includes('標準丁'), rp.out + rp.err);
+fs.rmSync(rRepo, { recursive: true, force: true });
 done();
