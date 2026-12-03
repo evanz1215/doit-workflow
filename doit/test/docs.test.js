@@ -92,6 +92,17 @@ check('review.md 意見分級表後寫明 blocker／major／minor 處理方式�
 check('review.md 重審條件寫明為什麼只動測試檔不重審、修 blocker／major 動到其他檔要重審',
   /\*\*重審條件[^\n]*理由：[^\n]*只動測試檔[^\n]*blocker／major/.test(reviewText), reviewText);
 check('approval.md 寫明為什麼只有明確同意才算（批准後 hooks 放行改檔）', /只有明確同意才算[^\n]*理由：[^\n]*hooks/.test(approvalText), approvalText);
+const RETRO_RULE = '高風險必做；中／低風險有 `[錯誤]` 才做';
+const goRefs = walkMd(path.join(skillsDir, 'go', 'references'));
+check('SKILL.md 階段 9 檢討：高風險必做、中／低風險有 [錯誤] 才做',
+  goSkill.split(/\r?\n/).some((l) => l.includes('**9 檢討**') && l.includes(RETRO_RULE)));
+check('go/SKILL.md 與 references 不再出現「中／高風險必做」，delivery.md 用同一句新條件',
+  [path.join(skillsDir, 'go', 'SKILL.md'), ...goRefs].every((f) => !fs.readFileSync(f, 'utf8').includes('中／高風險必做')) &&
+  fs.readFileSync(path.join(skillsDir, 'go', 'references', 'delivery.md'), 'utf8').includes(RETRO_RULE));
+check('tiering.md 關卡表的檢討列：中風險改成有錯誤時', tiering.includes('| 檢討 | 有錯誤時 | 有錯誤時 | 必做 |'));
+const retroWhen = (fs.readFileSync(path.join(skillsDir, 'go', 'references', 'retro.md'), 'utf8').split('## 何時做')[1] || '').split('\n## ')[0];
+check('retro.md 何時做：高風險每次完成後、中／低風險有 [錯誤] 行時',
+  /^- 高風險：每次任務完成後/m.test(retroWhen) && /^- 中風險與低風險：任務檔有任何 `\[錯誤\]` 行時/m.test(retroWhen), retroWhen);
 check('SKILL.md 階段 3 plan-critic 寫明第 2 輪有條件', !goSkill.includes('審 ≤ 2 輪') && goSkill.includes('第 2 輪有條件'));
 const STAGE_EMOJI = ['🧰', '🔍', '❓', '📝', '✋', '🔨', '🧪', '👀', '📦', '💡'];
 check('go/SKILL.md 或 references 涵蓋十個階段 emoji',
