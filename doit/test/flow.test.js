@@ -172,6 +172,23 @@ const an = spawnSync(process.execPath, [path.join(PLUGIN, 'test', 'analyze-log.j
 check('審查 prompt 指向任務檔會被算到（implementer 的 prompt 不算）', an.status === 0 && /審查 prompt 指向任務檔：1 次（doit:plan-critic）/.test(an.stdout), an.stdout + an.stderr);
 check('subagent 讀 .doit 會被算到（路徑裡的 doit-sandbox、排除用的 glob 與 git pathspec 不算）', /subagent 碰到 \.doit：1 次（doit:plan-critic:Read）/.test(an.stdout), an.stdout);
 check('階段回報統計卡片與一行回報，不算派工通知、子項與一般欄位', /階段回報：3 份（🧰 ✋ 🔨）/.test(an.stdout), an.stdout);
+// 派工 prompt 改成讀檔指示後：讀指定的那個 prompt 檔不算碰到 .doit，其餘照算
+const readHint = (p) => `先用 Read 讀 ${p}：這是 log.js 機械組裝的完整派工說明，照它做。這是 .doit/ 底下你唯一可以讀的檔；讀不到就回報受阻，不要讀 .doit/ 的其他檔案。\n`;
+const toolResult = (id, text, parent) => JSON.stringify({ type: 'user', parent_tool_use_id: parent, message: { content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text }] }] } });
+fs.writeFileSync(fakeLog, [
+  asst([{ type: 'tool_use', id: 'B1', name: 'Agent', input: { subagent_type: 'doit:reviewer', prompt: readHint('C:\\p\\.doit\\prompts\\reviewer-1.md') } }]),
+  asst([{ type: 'tool_use', id: 'R1', name: 'Read', input: { file_path: 'c:/p/.doit/prompts/reviewer-1.md' } }], 'B1'),
+  toolResult('R1', '計畫在 C:\\p\\.doit\\tasks\\x.md', 'B1'),
+  asst([{ type: 'tool_use', id: 'R2', name: 'Read', input: { file_path: 'C:\\p\\.doit\\prompts\\reviewer-0.md' } }], 'B1'),
+  asst([{ type: 'tool_use', id: 'R3', name: 'Read', input: { file_path: 'C:\\p\\.doit\\tasks\\x.md' } }], 'B1'),
+  asst([{ type: 'tool_use', id: 'B2', name: 'Agent', input: { subagent_type: 'doit:verifier', prompt: readHint('C:\\p\\.doit\\prompts\\verifier-1.md') + '另外記得看 a.js' } }]),
+  asst([{ type: 'tool_use', id: 'V1', name: 'Read', input: { file_path: 'C:\\p\\.doit\\prompts\\verifier-1.md' } }], 'B2'),
+  toolResult('V1', '## 驗收標準\n| 1 | … |', 'B2'),
+].join('\n') + '\n');
+const an2 = spawnSync(process.execPath, [path.join(PLUGIN, 'test', 'analyze-log.js'), fakeLog], { encoding: 'utf8' });
+check('讀檔指示：subagent 讀指定的 prompt 檔不算碰到 .doit（斜線與磁碟代號大小寫不同仍視為同檔），讀別的 prompt 檔或任務檔照算', an2.status === 0 && /subagent 碰到 \.doit：2 次（doit:reviewer:Read、doit:reviewer:Read）/.test(an2.stdout), an2.stdout + an2.stderr);
+check('讀檔指示：prompt 檔內容含任務檔路徑算審查 prompt 指向任務檔，不含不算', /審查 prompt 指向任務檔：1 次（doit:reviewer）/.test(an2.stdout), an2.stdout);
+check('讀檔指示後面被加字另計', /讀檔指示後被加字：1 次（doit:verifier）/.test(an2.stdout), an2.stdout);
 fs.rmSync(fakeLog, { force: true });
 
 const lp = spawnSync(process.execPath, [LOG, '--lesson', 'project'], { cwd: tmp, encoding: 'utf8', input: '### P-001 測試教訓\n- 預防規則：x\n' });

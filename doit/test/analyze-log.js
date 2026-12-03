@@ -24,6 +24,12 @@ const subDoitTouches = []; // subagent 的工具參數出現 .doit 的那幾次�
 const REVIEW_AGENT_RE = /^doit:(plan-critic|verifier|reviewer)$/;
 const DOIT_FILE_RE = /\.doit[\\/]+(tasks|plans)/;
 const DOIT_DIR_RE = /\.doit(?![\w-])/;
+// log.js --prompt 印的讀檔指示；subagent 只准讀這裡指定的那一個檔
+const READ_HINT_RE = /^先用 Read 讀 (.+?)：這是 log\.js 機械組裝的完整派工說明，照它做。這是 \.doit\/ 底下你唯一可以讀的檔；讀不到就回報受阻，不要讀 \.doit\/ 的其他檔案。/;
+const hintFiles = new Map(); // Agent 工具呼叫的 id -> 讀檔指示指定的路徑（已正規化）
+const hintAppended = []; // 讀檔指示後面被加字的派工（記 subagent_type）
+const hintReads = new Map(); // subagent 讀指定 prompt 檔的 Read id -> subagent_type
+const normPath = (p) => String(p).replace(/\\/g, '/').replace(/^([A-Za-z]):/, (m, d) => d.toLowerCase() + ':');
 
 function short(s, n = 160) {
   s = String(s).replace(/\s+/g, ' ').trim();
@@ -44,10 +50,19 @@ for (const line of lines) {
         events.push(`${sub}TOOL ${c.name}: ${short(summary)}`);
         if (!sub && i.subagent_type) {
           agentTypes.set(c.id, i.subagent_type);
-          if (REVIEW_AGENT_RE.test(i.subagent_type) && DOIT_FILE_RE.test(String(i.prompt || ''))) promptLeaks.push(i.subagent_type);
+          const prompt = String(i.prompt || '');
+          const hint = prompt.match(READ_HINT_RE);
+          if (hint) {
+            hintFiles.set(c.id, normPath(hint[1]));
+            if (prompt.slice(hint[0].length).trim()) hintAppended.push(i.subagent_type);
+          }
+          if (REVIEW_AGENT_RE.test(i.subagent_type) && DOIT_FILE_RE.test(hint ? prompt.slice(hint[0].length) : prompt)) promptLeaks.push(i.subagent_type);
         }
+        const hintFile = sub && hintFiles.get(ev.parent_tool_use_id);
+        if (hintFile && c.name === 'Read' && normPath(i.file_path || '') === hintFile) {
+          hintReads.set(c.id, agentTypes.get(ev.parent_tool_use_id));
         // 排除用的寫法是刻意避開，不算碰到：glob "!.doit/**"、git pathspec ":(exclude).doit"、":!.doit"、":^.doit"
-        if (sub && DOIT_DIR_RE.test(JSON.stringify(i).replace(/(?:!|:\(exclude\)|:\^)[^"\s,\\]*\.doit[^"\s,\\]*/g, ''))) {
+        } else if (sub && DOIT_DIR_RE.test(JSON.stringify(i).replace(/(?:!|:\(exclude\)|:\^)[^"\s,\\]*\.doit[^"\s,\\]*/g, ''))) {
           subDoitTouches.push(`${agentTypes.get(ev.parent_tool_use_id) || '?'}:${c.name}`);
         }
       } else if (c.type === 'text' && c.text.trim()) {
@@ -68,6 +83,8 @@ for (const line of lines) {
       if (c.type === 'tool_result') {
         const text = Array.isArray(c.content) ? c.content.map((x) => x.text || '').join(' ') : String(c.content || '');
         const t = tools.get(c.tool_use_id) || { name: '?' };
+        const hintType = hintReads.get(c.tool_use_id);
+        if (hintType && REVIEW_AGENT_RE.test(hintType) && DOIT_FILE_RE.test(text)) promptLeaks.push(hintType);
         if (/\[doit\]/.test(text)) events.push(`   >> HOOK DENY on ${t.name}: ${short(text, 220)}`);
         else if (c.is_error) events.push(`   >> ERROR on ${t.name}: ${short(text, 220)}`);
       }
@@ -91,3 +108,4 @@ if (result) {
 console.log(`階段回報：${stageEmojis.length} 份` + (stageEmojis.length ? `（${stageEmojis.join(' ')}）` : ''));
 console.log(`審查 prompt 指向任務檔：${promptLeaks.length} 次` + (promptLeaks.length ? `（${promptLeaks.join('、')}）` : ''));
 console.log(`subagent 碰到 .doit：${subDoitTouches.length} 次` + (subDoitTouches.length ? `（${subDoitTouches.join('、')}）` : ''));
+console.log(`讀檔指示後被加字：${hintAppended.length} 次` + (hintAppended.length ? `（${hintAppended.join('、')}）` : ''));
