@@ -5,7 +5,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { check, done, runLog, mkRepo, tfile } = require('./helpers');
+const { check, done, runLog, mkRepo, tfile, git } = require('./helpers');
 
 // 與 analyze-log.js 相同的審查隔離正則
 const DOIT_FILE_RE = /\.doit[\\/]+(tasks|plans)/;
@@ -66,18 +66,18 @@ runLog([
 ], repo, 'P');
 
 // 1. plan-critic（首審與第二輪重審）
-const pc1 = runLog(['--prompt', 'plan-critic'], repo, 'P');
+const pc1 = runLog(['--prompt', 'plan-critic', '--stdout'], repo, 'P');
 check('plan-critic 首審：含需求、計畫全文、影響範圍、專案慣例，不含 ## 紀錄／錯誤／證據／.doit 路徑',
   pc1.code === 0 && pc1.out.includes('新增付款 API') && pc1.out.includes('## 計畫 v1') && pc1.out.includes('src/checkout.js:12') &&
   pc1.out.includes('禁止使用第三方套件') && !pc1.out.includes('## 紀錄') && !pc1.out.includes('內部推理機密') &&
   !pc1.out.includes('[證據 標準1]') && !DOIT_FILE_RE.test(pc1.out), pc1.out + pc1.err);
 
-const pc2 = runLog(['--prompt', 'plan-critic', '--rereview', '驗收標準、實作步驟'], repo, 'P');
+const pc2 = runLog(['--prompt', 'plan-critic', '--rereview', '驗收標準、實作步驟', '--stdout'], repo, 'P');
 check('plan-critic 第二輪：含修改過的節提示且仍貼完整計畫',
   pc2.code === 0 && pc2.out.includes('這是第二輪，只看以下修改過的部分：驗收標準、實作步驟') && pc2.out.includes('## 計畫 v1'), pc2.out);
 
 // 2. implementer（步驟 2、平行、重派試過的改法、修審查意見）
-const im2 = runLog(['--prompt', 'implementer', '--step', '2', '--parallel', '2,3', '--tried', '改 src/api.js:10 → TypeError: x is undefined'], repo, 'P');
+const im2 = runLog(['--prompt', 'implementer', '--step', '2', '--parallel', '2,3', '--tried', '改 src/api.js:10 → TypeError: x is undefined', '--stdout'], repo, 'P');
 check('implementer 步驟 2：含步驟 2、只抽標準 2、含步驟 1 產出、含已定的決定、含平行步驟 3 檔案、含試過的改法',
   im2.code === 0 && im2.out.includes('## 這一步（步驟 2）') && im2.out.includes('API 回 200') && !im2.out.includes('formatAmount(1.235)') &&
   im2.out.includes('步驟 1：src/pay.js 匯出 formatAmount') && im2.out.includes('捨入方式採四捨五入') &&
@@ -86,7 +86,7 @@ check('implementer 步驟 2：含步驟 2、只抽標準 2、含步驟 1 產出�
 check('implementer 步驟 2：含「## 做法」與做法原文，且在對應的驗收標準之前',
   im2.out.includes('## 做法\n新增 `src/pay.js` 與測試。') && im2.out.indexOf('## 做法') < im2.out.indexOf('## 對應的驗收標準'), im2.out);
 
-const imFix = runLog(['--prompt', 'implementer', '--fix', '[reviewer] src/pay.js:5 漏判 NaN', '--files', 'src/pay.js,test/pay.test.js', '--verify', 'node test/pay.test.js'], repo, 'P');
+const imFix = runLog(['--prompt', 'implementer', '--fix', '[reviewer] src/pay.js:5 漏判 NaN', '--files', 'src/pay.js,test/pay.test.js', '--verify', 'node test/pay.test.js', '--stdout'], repo, 'P');
 check('implementer --fix：含修審查意見、全部步驟已完成與指定檔案／驗證',
   imFix.code === 0 && imFix.out.includes('## 這一步（修審查意見）') && imFix.out.includes('漏判 NaN') &&
   imFix.out.includes('全部步驟已完成') && imFix.out.includes('src/pay.js,test/pay.test.js'), imFix.out + imFix.err);
@@ -94,7 +94,7 @@ check('implementer --fix：含「## 做法」與做法原文', imFix.out.include
 check('implementer 單一 --fix：意見原樣帶入，不加編號也不加「共 1 條」',
   imFix.out.includes('[reviewer] src/pay.js:5 漏判 NaN') && !imFix.out.includes('1. [reviewer]') && !imFix.out.includes('共 1 條'), imFix.out);
 
-const imFix2 = runLog(['--prompt', 'implementer', '--fix', '意見甲', '--fix', '意見乙'], repo, 'P');
+const imFix2 = runLog(['--prompt', 'implementer', '--fix', '意見甲', '--fix', '意見乙', '--stdout'], repo, 'P');
 check('implementer 多個 --fix：全部保留，依序編號、每條一行',
   imFix2.code === 0 && imFix2.out.includes('共 2 條，全部都要修：\n1. 意見甲\n2. 意見乙'), imFix2.out + imFix2.err);
 const fixTailMissing = runLog(['--prompt', 'implementer', '--fix', '甲', '--fix'], repo, 'P');
@@ -103,12 +103,12 @@ const fixEmpty = runLog(['--prompt', 'implementer', '--fix', ''], repo, 'P');
 check('--fix 空字串仍 exit 1 並報原錯誤', fixEmpty.code === 1 && fixEmpty.err.includes('--fix 需要意見原文'), fixEmpty.err);
 
 // 3. verifier 與 reviewer（首審：高風險自動加平行提示行；嚴格零洩漏）
-const v1 = runLog(['--prompt', 'verifier'], repo, 'P');
+const v1 = runLog(['--prompt', 'verifier', '--stdout'], repo, 'P');
 check('verifier 首審：含驗收標準、基準檢查、已定的決定、暫存目錄，不含 ## 紀錄／證據／.doit 路徑',
   v1.code === 0 && v1.out.includes('## 驗收標準') && v1.out.includes('40 過 0 敗') && v1.out.includes('捨入方式採四捨五入') &&
   v1.out.includes('暫存目錄：') && !v1.out.includes('## 紀錄') && !v1.out.includes('[證據 標準1]') && !DOIT_FILE_RE.test(v1.out), v1.out + v1.err);
 
-const rv1 = runLog(['--prompt', 'reviewer'], repo, 'P');
+const rv1 = runLog(['--prompt', 'reviewer', '--stdout'], repo, 'P');
 check('高風險 reviewer 首審：自動加與 verifier 平行提示行、含指定計畫節與慣例、不含 ## 紀錄與 .doit 路徑',
   rv1.code === 0 && rv1.out.includes('你與 verifier 平行，以讀 diff 為主，不跑整套測試或 build') &&
   rv1.out.includes('### 做法') && rv1.out.includes('### 範圍外') && !rv1.out.includes('### 測試策略') &&
@@ -116,7 +116,7 @@ check('高風險 reviewer 首審：自動加與 verifier 平行提示行、含�
 
 // 中風險 reviewer 不含平行提示行
 runLog(['--set', '等級=中'], repo, 'P');
-const rvMed = runLog(['--prompt', 'reviewer'], repo, 'P');
+const rvMed = runLog(['--prompt', 'reviewer', '--stdout'], repo, 'P');
 check('中風險 reviewer 首審：不含高風險平行提示行', rvMed.code === 0 && !rvMed.out.includes('你與 verifier 平行'), rvMed.out);
 runLog(['--set', '等級=高'], repo, 'P');
 
@@ -124,7 +124,7 @@ runLog(['--set', '等級=高'], repo, 'P');
 fs.writeFileSync(path.join(repo, 'new-untracked.js'), 'v1\n');
 runLog(['--snapshot', 'r1'], repo, 'P');
 fs.writeFileSync(path.join(repo, 'new-untracked.js'), 'v2\n');
-const vRe = runLog(['--prompt', 'verifier', '--rereview', 'r1', '--rerun', '標準 1', '--opinion', '[reviewer] src/pay.js:5 漏判 NaN'], repo, 'P');
+const vRe = runLog(['--prompt', 'verifier', '--rereview', 'r1', '--rerun', '標準 1', '--opinion', '[reviewer] src/pay.js:5 漏判 NaN', '--stdout'], repo, 'P');
 check('verifier 重審：含快照 diff、只重跑、上一輪意見與未追蹤檔 diff 指令',
   vRe.code === 0 && vRe.out.includes('## 變更（重審 verifier）') && vRe.out.includes('只重跑：標準 1') &&
   vRe.out.includes('[reviewer] src/pay.js:5 漏判 NaN') && vRe.out.includes('new-untracked.js') && vRe.out.includes('git diff --no-index'), vRe.out + vRe.err);
@@ -140,6 +140,84 @@ fs.rmSync(outPath, { force: true });
 check('不認識的角色被拒', runLog(['--prompt', 'unknown'], repo, 'P').code === 1);
 check('implementer 沒給 --step 也沒給 --fix 被拒', runLog(['--prompt', 'implementer'], repo, 'P').code === 1);
 check('不存在的步驟編號被拒', runLog(['--prompt', 'implementer', '--step', '99'], repo, 'P').code === 1);
+
+// 6. 預設寫 .doit/prompts/ 檔、stdout 只印一行讀檔指示
+console.log('\n[P2] --prompt 預設寫檔、--stdout、寫檔失敗退回、過期清理');
+const promptsDir = path.join(repo, '.doit', 'prompts');
+const READ_RE = /^先用 Read 讀 (.+?)：這是 log\.js 機械組裝的完整派工說明，照它做。這是 \.doit\/ 底下你唯一可以讀的檔；讀不到就回報受阻，不要讀 \.doit\/ 的其他檔案。\n$/;
+const repoNorm = repo.replace(/\\/g, '/');
+const rvDef = runLog(['--prompt', 'reviewer'], repo, 'P');
+const rvStd = runLog(['--prompt', 'reviewer', '--stdout'], repo, 'P');
+const mDef = READ_RE.exec(rvDef.out);
+const defPath = mDef ? mDef[1] : '';
+const defText = defPath && fs.existsSync(defPath) ? fs.readFileSync(defPath, 'utf8') : '';
+check('標準1：預設 exit 0、stdout 只有一行讀檔指示，指向 <repo>/.doit/prompts/reviewer- 的絕對路徑',
+  rvDef.code === 0 && !!mDef && defPath.startsWith(repoNorm + '/.doit/prompts/reviewer-') && path.isAbsolute(defPath) &&
+  rvDef.out.split('\n').length === 2 && rvDef.err === '', rvDef.out + rvDef.err);
+check('標準1：prompt 檔內容與 --stdout 輸出一字不差', defText.length > 100 && defText === rvStd.out, defText.slice(0, 200));
+check('標準7：prompt 檔內容不含 ## 紀錄、錯誤內文與任務檔路徑',
+  defText.includes('## 驗收標準') && !defText.includes('## 紀錄') && !defText.includes('內部推理機密') && !DOIT_FILE_RE.test(defText), defText.slice(0, 200));
+check('檔名格式：reviewer-<毫秒時間戳>-<pid>-<流水號>.md', /\/reviewer-\d{13}-\d+-\d+\.md$/.test(defPath), defPath);
+
+const imDef = runLog(['--prompt', 'implementer', '--step', '2'], repo, 'P');
+const imPath = (READ_RE.exec(imDef.out) || [])[1] || '';
+check('檔名格式：implementer --step 2 → implementer-step-2-…', /\/implementer-step-2-\d{13}-\d+-\d+\.md$/.test(imPath), imDef.out + imDef.err);
+const fxDef = runLog(['--prompt', 'implementer', '--fix', '意見甲'], repo, 'P');
+const fxPath = (READ_RE.exec(fxDef.out) || [])[1] || '';
+check('檔名格式：implementer --fix → implementer-fix-…', /\/implementer-fix-\d{13}-\d+-\d+\.md$/.test(fxPath), fxDef.out + fxDef.err);
+const pcDef = runLog(['--prompt', 'plan-critic'], repo, 'P');
+const pcPath = (READ_RE.exec(pcDef.out) || [])[1] || '';
+check('標準2：plan-critic 預設寫檔 → plan-critic-…', pcDef.code === 0 && /\/plan-critic-\d{13}-\d+-\d+\.md$/.test(pcPath) && fs.existsSync(pcPath), pcDef.out + pcDef.err);
+const vDef = runLog(['--prompt', 'verifier'], repo, 'P');
+const vPath = (READ_RE.exec(vDef.out) || [])[1] || '';
+check('標準2：verifier 預設寫檔 → verifier-…', vDef.code === 0 && /\/verifier-\d{13}-\d+-\d+\.md$/.test(vPath) && fs.existsSync(vPath), vDef.out + vDef.err);
+// 前面重審測試留下的未追蹤檔先清掉，才能斷言寫檔本身不弄髒工作目錄
+fs.rmSync(path.join(repo, 'new-untracked.js'), { force: true });
+const porcelain = git(['status', '--porcelain'], repo);
+check('標準3：寫完 prompt 檔後 git status --porcelain 為空', porcelain.status === 0 && porcelain.stdout === '', porcelain.stdout + porcelain.stderr);
+const rvDef2 = runLog(['--prompt', 'reviewer'], repo, 'P');
+const defPath2 = (READ_RE.exec(rvDef2.out) || [])[1] || '';
+check('連續兩次產生不同檔，前一個檔不被覆寫', defPath2 !== '' && defPath2 !== defPath && fs.readFileSync(defPath, 'utf8') === defText, defPath2);
+
+// --stdout 不寫檔；--out 不變也不寫 .doit/prompts/
+const countPrompts = () => fs.readdirSync(promptsDir).length;
+const before = countPrompts();
+runLog(['--prompt', 'verifier', '--stdout'], repo, 'P');
+const outPath2 = path.join(os.tmpdir(), `doit-prompt-out2-${process.pid}.txt`);
+const outRun = runLog(['--prompt', 'verifier', '--out', outPath2], repo, 'P');
+check('--stdout 與 --out 都不在 .doit/prompts/ 產生檔；--out 照舊寫指定檔',
+  countPrompts() === before && outRun.out.includes('已輸出 verifier prompt') && fs.existsSync(outPath2), `${before} → ${countPrompts()}`);
+fs.rmSync(outPath2, { force: true });
+
+// 過期清理：只刪符合角色格式且超過 7 天的檔
+const day = 24 * 3600 * 1000;
+const mk = (name, ageDays) => {
+  const p = path.join(promptsDir, name);
+  fs.writeFileSync(p, 'x');
+  const t = new Date(Date.now() - ageDays * day);
+  fs.utimesSync(p, t, t);
+  return p;
+};
+const oldMatch = mk('implementer-step-1-1000000000000-1-1.md', 8);
+const oldOther = mk('notes-old.md', 8);
+const freshMatch = mk('verifier-1000000000000-1-1.md', 6);
+runLog(['--prompt', 'reviewer'], repo, 'P');
+check('過期清理：超過 7 天的角色 prompt 檔被刪', !fs.existsSync(oldMatch));
+check('過期清理：不符合格式的舊檔、未滿 7 天的檔保留', fs.existsSync(oldOther) && fs.existsSync(freshMatch));
+
+// 寫檔失敗：退回印完整內容、stderr 不輸出
+fs.rmSync(promptsDir, { recursive: true, force: true });
+fs.writeFileSync(promptsDir, '擋住目錄');
+const rvFail = runLog(['--prompt', 'reviewer'], repo, 'P');
+check('寫檔失敗：exit 0、stdout 是完整內容（與 --stdout 相同）、stderr 空',
+  rvFail.code === 0 && rvFail.out === rvStd.out && rvFail.err === '', rvFail.out.slice(0, 200) + rvFail.err);
+fs.rmSync(promptsDir, { force: true });
+
+// --help
+const help = runLog(['--help'], repo, 'P');
+const helpPrompt = help.out.slice(help.out.indexOf('--prompt <role>'), help.out.indexOf('--help  '));
+check('標準11：--help 的 --prompt 說明寫出預設寫 .doit/prompts/ 與 --stdout',
+  helpPrompt.includes('.doit/prompts/') && helpPrompt.includes('--stdout'), helpPrompt);
 
 fs.rmSync(repo, { recursive: true, force: true });
 done();

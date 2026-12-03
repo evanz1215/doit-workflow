@@ -41,7 +41,9 @@ const HELP = `log.js：doit 任務檔寫入工具
   node log.js --resume-check                            唯讀診斷中斷接續狀態（session、分支、實作／審查斷點與建議動作）
   node log.js --prompt <role> [選項]                    機械組裝 subagent prompt（plan-critic|implementer|verifier|reviewer），自動排除 ## 紀錄與任務檔路徑；
                                                         選項：--step N、--parallel "2,3"、--fix "<意見>"（可重複）、--files "<檔>"、--verify "<指令>"、--tried "<嘗試>"（可重複）、
-                                                        --rereview <快照或改過的節>、--rerun "<重跑項>"、--opinion "<上一輪意見>"（可重複）、--out <檔案>
+                                                        --rereview <快照或改過的節>、--rerun "<重跑項>"、--opinion "<上一輪意見>"（可重複）、--out <檔案>、--stdout；
+                                                        預設寫到 .doit/prompts/<角色>[-step-N|-fix]-<時間戳>-<pid>-<流水號>.md（順手刪超過 7 天的舊檔），
+                                                        stdout 只印一行讀檔指示，原樣當 Agent prompt；寫檔失敗則改印完整內容；--stdout 強制印完整內容不寫檔
   node log.js --help                                   這份說明
 
 任務狀態放在目前專案目錄（或使用者自建 git worktree 目錄）的 .doit/，彼此獨立不衝突。
@@ -242,6 +244,8 @@ function parseArgs(argv) {
     } else if (a === '--out') {
       out.outFile = argv[++i];
       if (!out.outFile) die('--out 需要輸出檔案路徑');
+    } else if (a === '--stdout') {
+      out.stdout = true;
     } else if (a === '--claim') {
       // 名稱必填，但留到 main 才報錯：要先列出可接手的任務
       const next = argv[i + 1];
@@ -264,6 +268,35 @@ function parseArgs(argv) {
     }
   }
   return out;
+}
+
+const PROMPT_FILE_RE = /^(plan-critic|implementer|verifier|reviewer)-.*\.md$/;
+const PROMPT_MAX_AGE = 7 * 24 * 3600 * 1000;
+
+// 寫進 .doit/prompts/ 並回傳絕對路徑；任何失敗回 null，由呼叫端退回印完整內容
+function writePromptFile(root, args, text) {
+  try {
+    const dir = path.join(root, lib.WF_DIR, 'prompts');
+    fs.mkdirSync(dir, { recursive: true });
+    const now = Date.now();
+    for (const name of fs.readdirSync(dir)) {
+      if (!PROMPT_FILE_RE.test(name)) continue;
+      const p = path.join(dir, name);
+      try { if (now - fs.statSync(p).mtimeMs > PROMPT_MAX_AGE) fs.rmSync(p, { force: true }); } catch { /* 清不掉不影響這次輸出 */ }
+    }
+    const kind = args.step ? `-step-${args.step}` : args.fix ? '-fix' : '';
+    for (let seq = 1; ; seq++) {
+      const file = path.join(dir, `${args.prompt}${kind}-${now}-${process.pid}-${seq}.md`);
+      try {
+        fs.writeFileSync(file, text, { flag: 'wx' });
+        return file;
+      } catch (e) {
+        if (e.code !== 'EEXIST') throw e;
+      }
+    }
+  } catch {
+    return null;
+  }
 }
 
 function ensureExcluded(root) {
@@ -750,8 +783,13 @@ function main() {
       fs.mkdirSync(path.dirname(path.resolve(args.outFile)), { recursive: true });
       fs.writeFileSync(args.outFile, text);
       process.stdout.write(`已輸出 ${args.prompt} prompt 到 ${lib.normalize(args.outFile)}\n`);
-    } else {
+    } else if (args.stdout) {
       process.stdout.write(text);
+    } else {
+      const file = writePromptFile(root, args, text);
+      process.stdout.write(file
+        ? `先用 Read 讀 ${lib.normalize(file)}：這是 log.js 機械組裝的完整派工說明，照它做。這是 .doit/ 底下你唯一可以讀的檔；讀不到就回報受阻，不要讀 .doit/ 的其他檔案。\n`
+        : text);
     }
     return;
   }
