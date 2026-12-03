@@ -19,7 +19,7 @@ check('--help 成功且列出用法、plan-critic、verifier、下一步清空�
 const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
 check('--help 完成門檻寫明逐條檢查驗收標準與退回舊規則的條件',
   /驗收標準表的每個編號/.test(help.out) && /解析不到驗收標準表時退回至少一行/.test(help.out), help.out);
-check('plugin.json 版號格式正確（0.2.44）', pkg.version === '0.2.44', pkg.version);
+check('plugin.json 版號格式正確（0.2.45）', pkg.version === '0.2.45', pkg.version);
 check('--help 寫明新版沒寫驗收標準節時沿用前一版', /該版沒寫這節時沿用前一版/.test(help.out), help.out);
 const approvalText = fs.readFileSync(path.join(PLUGIN, 'skills', 'go', 'references', 'approval.md'), 'utf8');
 check('approval.md 規定新版有改到的小節要整節重寫，並舉只列標準 4 的反例',
@@ -103,6 +103,9 @@ check('tiering.md 關卡表的檢討列：中風險改成有錯誤時', tiering.
 const retroWhen = (fs.readFileSync(path.join(skillsDir, 'go', 'references', 'retro.md'), 'utf8').split('## 何時做')[1] || '').split('\n## ')[0];
 check('retro.md 何時做：高風險每次完成後、中／低風險有 [錯誤] 行時',
   /^- 高風險：每次任務完成後/m.test(retroWhen) && /^- 中風險與低風險：任務檔有任何 `\[錯誤\]` 行時/m.test(retroWhen), retroWhen);
+const wrapUpRule = fs.readFileSync(path.join(skillsDir, 'go', 'references', 'plan-format.md'), 'utf8').split(/\r?\n/).find((l) => l.includes('**機械收尾')) || '';
+check('plan-format.md 機械收尾（升版）併進最後一步，附理由與 judgment-rule-whys 反例、正例',
+  ['升版', '不單獨成一步', '理由：', '反例', 'judgment-rule-whys', '正例'].every((w) => wrapUpRule.includes(w)), wrapUpRule);
 check('SKILL.md 階段 3 plan-critic 寫明第 2 輪有條件', !goSkill.includes('審 ≤ 2 輪') && goSkill.includes('第 2 輪有條件'));
 const STAGE_EMOJI = ['🧰', '🔍', '❓', '📝', '✋', '🔨', '🧪', '👀', '📦', '💡'];
 check('go/SKILL.md 或 references 涵蓋十個階段 emoji',
