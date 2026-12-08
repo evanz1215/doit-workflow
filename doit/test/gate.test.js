@@ -185,6 +185,26 @@ const rNull = gateProblems(F, at('[證據 標準1] x'), false, [1], null);
 check('算不出目前指紋（null）時回一條問題，不放行', rNull.length === 1 && rNull[0].includes('指紋') && rNull[0].includes('--set 狀態=待使用者'), rNull.join('｜'));
 const rFb = gateProblems(F, [stale('[證據 標準1] x', 'fedcba987654')], false, [], T);
 check('沒有驗收標準表的退回分支也只認新鮮證據：只有過期行 → 一條過期問題', rFb.length === 1 && rFb[0].includes('過期'), rFb.join('｜'));
+const { manualCriteria } = require('../tools/task-parser');
+const mPlan = (rows, head = '| # | 標準 | 怎麼證明 |') => parseSections(['## 計畫 v1', '### 驗收標準', head, '|---|---|---|', ...rows, ''].join('\n')).latestPlan;
+check('標準 9：manualCriteria 取「怎麼證明」欄含「需使用者手動確認」的編號',
+  JSON.stringify(manualCriteria(mPlan(['| 1 | a | 需使用者手動確認 |', '| 2 | b | 需使用者手動確認：看畫面 |', '| 3 | c | gate.test.js |']))) === '[1,2]');
+check('標準 9：標準欄含跳脫 \\| 時 manualCriteria 仍取對欄（不把標準欄的字當怎麼證明）',
+  JSON.stringify(manualCriteria(mPlan(['| 1 | `a\\|需使用者手動確認` | test.js |', '| 2 | `x\\|y` | 需使用者手動確認 |']))) === '[2]',
+  JSON.stringify(manualCriteria(mPlan(['| 1 | `a\\|需使用者手動確認` | test.js |', '| 2 | `x\\|y` | 需使用者手動確認 |']))));
+check('標準 9：沒有「怎麼證明」欄時 manualCriteria 回空',
+  JSON.stringify(manualCriteria(mPlan(['| 1 | 需使用者手動確認 | x |'], '| # | 標準 | 備註 |'))) === '[]');
+const U2 = '[未驗證 標準2] 需使用者手動確認：看畫面';
+const r7m = gateProblems(F, at('[證據 標準1] x', U2), false, [1, 2], T, [2]);
+check('標準 7：計畫註明標準 2 需手動確認且有 [未驗證 標準2] → 不算缺證據', r7m.length === 0, r7m.join('｜'));
+const r8m = gateProblems(F, at('[證據 標準1] x', U2), false, [1, 2], T, []).join('｜');
+check('標準 8：計畫沒註明手動確認時 [未驗證 標準2] 不算證據，訊息含標準 2、未驗證、使用者確認',
+  ['標準 2', '未驗證', '使用者確認'].every((s) => r8m.includes(s)), r8m);
+const r8n = gateProblems(F, at(U2), false, [1, 2], T, []).join('｜');
+check('標準 8：只有 [未驗證 標準2]、沒有任何證據 → 被擋，列標準 1、2 且含未驗證、使用者確認',
+  ['標準 1', '標準 2', '未驗證', '使用者確認'].every((s) => r8n.includes(s)), r8n);
+const r8o = gateProblems(F, at(U2), false, [1, 2], T, [2]).join('｜');
+check('標準 7：手動確認豁免只免標準 2，標準 1 仍缺', r8o.includes('標準 1') && !r8o.includes('標準 2'), r8o);
 }
 
 console.log('\n[22c] 完成門檻：log.js 依最新計畫的驗收標準表逐條要求證據');
@@ -338,6 +358,29 @@ const cw = closeD(wt);
 check('標準 6：git worktree 目錄寫證據成功並附指紋，之後完成成功',
   wa.status === 0 && isGitFile && nw.code === 0 && tw.length === 1 && tw[0] !== null && isDone(cw, wt), wa.stderr + nw.err + cw.err + JSON.stringify(tw));
 git(['worktree', 'remove', '--force', wt], gd);
+
+// 標準 7–9：未驗證標籤經 log.js 寫入與完成門檻
+const mkU = (proof2, lines) => {
+  const r = runLog(['--new', `d${++dN}`, '--set', '等級=低', '--set', '計畫版本=1', ...lines], gd, 'D');
+  fs.appendFileSync(dFile(), ['', '## 計畫 v1', '### 驗收標準', '| # | 標準 | 怎麼證明 |', '|---|---|---|', '| 1 | s1 | p1 |', `| 2 | s2 | ${proof2} |`, ''].join('\n'));
+  return r;
+};
+const u7 = mkU('需使用者手動確認：看畫面', ['[證據 標準1] x', '[未驗證 標準2] 需使用者手動確認：看畫面']);
+const c7 = closeD();
+check('標準 7：log.js 接受 [未驗證 標準2]，計畫第 2 列需手動確認 → 完成成功',
+  u7.code === 0 && /\] \[未驗證 標準2\] 需使用者手動確認：看畫面\n/.test(dText()) && isDone(c7), u7.err + c7.err);
+const u8 = mkU('gate.test.js', ['[證據 標準1] x', '[未驗證 標準2] 需使用者手動確認：看畫面']);
+const c8 = closeD();
+check('標準 8：計畫第 2 列沒註明手動確認 → 完成被擋，訊息含標準 2、未驗證、使用者確認',
+  u8.code === 0 && c8.code === 1 && ['標準 2', '未驗證', '使用者確認'].every((s) => c8.err.includes(s)), u8.err + c8.err);
+const b9 = dText();
+const e9 = runLog(['[證據 標準2] 需使用者手動確認：看畫面'], gd, 'D');
+check('標準 9：[證據 標準2] 需使用者手動確認… → exit 1、訊息指向 [未驗證 標準N]、沒寫入',
+  e9.code === 1 && e9.err.includes('[未驗證 標準N]') && dText() === b9, e9.err);
+const k9 = runLog(['[證據 標準2] 使用者確認「OK」：需使用者手動確認的畫面正確'], gd, 'D');
+const c9 = closeD();
+check('標準 9：[證據 標準2] 使用者確認「OK」… → 接受、附指紋、算證據（完成成功）',
+  k9.code === 0 && /\] \[證據 標準2\] 使用者確認「OK」：需使用者手動確認的畫面正確 @樹:[0-9a-f]{12}\n/.test(dText()) && isDone(c9), k9.err + c9.err);
 fs.rmSync(wt, { recursive: true, force: true });
 fs.rmSync(gd, { recursive: true, force: true });
 }

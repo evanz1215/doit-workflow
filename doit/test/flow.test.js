@@ -37,6 +37,9 @@ check('session-start 無輸出', s0.code === 0 && !s0.out.trim());
 
 console.log('\n[2] log.js --help / --new');
 check('不認識的選項被拒', runLog(['--bogus'], tmp).code !== 0);
+const help = runLog(['--help'], tmp).out;
+check('標準 9：--help 列出 [未驗證 標準N] 與需使用者手動確認的豁免規則',
+  help.includes('[未驗證 標準N]') && help.includes('需使用者手動確認') && help.includes('使用者確認「原話」'), help);
 
 console.log('\n[2a] log.js --config');
 const cfgPath = path.join(tmp, STATE, 'config.json');

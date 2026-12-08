@@ -68,10 +68,10 @@ function reviewProblems(lines, who) {
 }
 
 // [證據 標準1、2 第2次] 與 [證據 標準1,標準2] 都算 1、2（片段可重複「標準」）；[證據 標準1（重跑第2、3次）] 只算 1；[證據 標準1、2次] 只算 1
-function evidenceNums(lines) {
+function evidenceNums(lines, tag = '證據') {
   const got = new Set();
   for (const l of lines) {
-    const m = l.match(/^\[證據 標準([^\]]*)\]/);
+    const m = l.match(new RegExp(`^\\[${tag} 標準([^\\]]*)\\]`));
     if (!m) continue;
     // 片段是「數字」就算並看下一段；「數字＋空白或括號」算了就停；其他（2次、1-3）不算並停
     for (const part of m[1].split(/[、,，]/)) {
@@ -88,8 +88,9 @@ const TREE_RE = / @樹:([0-9a-f]{12})$/;
 const staleMsg = (what) => `證據過期：${what}的 [證據] 行記在工作樹最後一次改動之前（@樹: 與目前工作樹指紋不符或沒有指紋）；重跑該標準的驗證後重記一行 [證據 標準N] …；${FIX_BACK}`;
 
 // fields 是寫入後的頂端欄位；body 是舊內容加這次的新紀錄行；criteriaNums 是計畫驗收標準編號，空時退回至少一行證據；
-// currentTree 是目前工作樹指紋前 12 碼，只有 @樹: 等於它的證據行算數
-function gateProblems(fields, body, tierChanged, criteriaNums = [], currentTree = null) {
+// currentTree 是目前工作樹指紋前 12 碼，只有 @樹: 等於它的證據行算數；
+// manualNums 是計畫註明「需使用者手動確認」的編號，只有它們能用 [未驗證 標準N] 代替證據
+function gateProblems(fields, body, tierChanged, criteriaNums = [], currentTree = null, manualNums = []) {
   const lines = body.map((l) => l.match(STAMP_RE)).filter(Boolean).map((m) => m[4]);
   const out = [];
   if (tierChanged) out.push('同一次呼叫改了等級又設完成，不允許；先另一次呼叫改等級（門檻仍依紀錄裡最高的等級）');
@@ -100,10 +101,13 @@ function gateProblems(fields, body, tierChanged, criteriaNums = [], currentTree 
   if (!currentTree) {
     out.push(`算不出目前工作樹指紋，無法確認證據是否新鮮：把讀不了的檔加進 .gitignore、關掉占用它的程式後重試；處理不了：${FIX_USER}`);
   } else if (criteriaNums.length) {
-    const got = evidenceNums(fresh), old = evidenceNums(stale);
-    const miss = criteriaNums.filter((n) => !got.has(n) && !old.has(n));
-    const expired = criteriaNums.filter((n) => !got.has(n) && old.has(n));
+    const got = evidenceNums(fresh), old = evidenceNums(stale), unv = evidenceNums(lines, '未驗證');
+    const lack = criteriaNums.filter((n) => !got.has(n) && !(unv.has(n) && manualNums.includes(n)));
+    const expired = lack.filter((n) => old.has(n));
+    const unverified = lack.filter((n) => !old.has(n) && unv.has(n));
+    const miss = lack.filter((n) => !old.has(n) && !unv.has(n));
     if (expired.length) out.push(staleMsg(`${expired.map((n) => `標準 ${n}`).join('、')} `));
+    if (unverified.length) out.push(`缺證據：${unverified.map((n) => `標準 ${n}`).join('、')} 只有 [未驗證 標準N]，未驗證不算證據（計畫的「怎麼證明」沒註明需使用者手動確認）；交使用者確認後記 [證據 標準N] 使用者確認「原話」…；${FIX_USER}`);
     if (miss.length) out.push(`缺證據：${miss.map((n) => `標準 ${n}`).join('、')} 沒有對應的 [證據 標準N] …（編號後只能接空白或括號；多個編號用頓號或逗號分隔，例如 [證據 標準1、2]）；${FIX_BACK}`);
   } else if (!fresh.length) {
     out.push(stale.length ? staleMsg('現有') : `缺證據：至少要一行 [證據 標準N] …；${FIX_BACK}`);

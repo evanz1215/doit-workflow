@@ -148,6 +148,18 @@ function criteriaNums(plan) {
   return [...new Set(nums)];
 }
 
+// 驗收標準表「怎麼證明」欄含「需使用者手動確認」的編號（使用者批准計畫時已看過）；沒有該欄回空陣列
+function manualCriteria(plan) {
+  if (!plan || !plan.sub || !plan.sub['驗收標準']) return [];
+  const rows = plan.sub['驗收標準'].split(/\r?\n/).filter((l) => l.trim().startsWith('|'));
+  if (rows.length < 3) return [];
+  const iProof = splitTableRow(rows[0]).findIndex((h) => h.includes('怎麼證明'));
+  if (iProof === -1) return [];
+  const nums = rows.slice(2).map(splitTableRow).filter((c) => (c[iProof] || '').includes('需使用者手動確認'))
+    .map((c) => (c[0] || '').match(/\d+/)).filter(Boolean).map((m) => Number(m[0]));
+  return [...new Set(nums)];
+}
+
 function parseLogEntries(recordText) {
   const entries = [];
   for (const l of String(recordText || '').split(/\r?\n/)) {
@@ -229,5 +241,6 @@ module.exports = {
   parseStepsTable,
   extractCriteriaTable,
   criteriaNums,
+  manualCriteria,
   parseLogEntries,
 };

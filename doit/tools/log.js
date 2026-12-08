@@ -8,7 +8,7 @@ const path = require('path');
 const { execSync, execFileSync } = require('child_process');
 const lib = require('../hooks/lib.js');
 const { STAMP_RE, gateProblems } = require('./gate.js');
-const { parseSections, criteriaNums } = require('./task-parser.js');
+const { parseSections, criteriaNums, manualCriteria } = require('./task-parser.js');
 const snapshot = require('./snapshot.js');
 const { resumeCheck } = require('./resume.js');
 const { buildPrompt } = require('./prompt.js');
@@ -77,7 +77,8 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
   [證據 標準N] …        [證據 標準N 說明] …（編號後可接說明，如「基準側」「修改後」）
   [證據 基準] …（基準檢查無新失敗）
   [證據 …] 行寫入時結尾自動加 @樹:<12 碼>（目前工作樹內容的指紋，不含 .doit、照 .gitignore）；自己寫 @樹: 會被拒；
-  算不出指紋時不寫入
+  算不出指紋時不寫入；[證據 …] 後面以「需使用者手動確認」開頭會被拒，改記 [未驗證 標準N]
+  [未驗證 標準N] <原因>（還沒驗、要交使用者確認的標準；不附指紋，不算證據）
   [錯誤 來源：agent|使用者|環境 分類：需求|實作|工具|環境|流程] …
   [審查 reviewer @<sha>] 結論：…        [審查 verifier @<sha>] 結論：…（高風險）
   [審查 plan-critic @vN] 結論：…（高風險，階段 3）
@@ -99,6 +100,8 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
     [證據 標準N]（一行可寫「標準1、2」），缺的編號逐一列出；解析不到驗收標準表時退回至少一行 [證據 標準N]
   - 只算 @樹: 等於目前工作樹指紋的證據行；記證據後又改了 .doit 以外的檔（含新增未忽略的檔），或沒有 @樹:（舊行、手改）
     算「過期」，逐條列出要重跑的標準，重跑後重記；commit 不改內容不算改動；算不出目前指紋時擋下
+  - [未驗證 標準N] 不算證據；唯一例外是最新計畫驗收標準表該列「怎麼證明」欄含「需使用者手動確認」，此時有這行就不算缺；
+    其餘交使用者確認後記 [證據 標準N] 使用者確認「原話」…
   - 等級取「等級」欄與紀錄裡所有「[紀錄] 等級 → X」中最高的（缺欄當中）；同一次呼叫改等級又設完成會被拒
   - 中風險要 reviewer、高風險要 verifier 與 reviewer 的結論行 [審查 <who> @<sha>] 結論：…；低風險不查審查
   - 最後一輪結論行之後的 [審查 <who>] [blocker|major] 意見：寫「→ 已修正」或（只限 major）「→ 不採納：<理由>」算已處理；
@@ -109,7 +112,7 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
 `;
 
 // [證據 標準N] 後面允許接說明，例如 [證據 標準1 基準側] 或 [證據 標準1（修改後）]
-const TAG_RE = /^\[(完成|紀錄|證據 (標準\d+[^\]]*|基準)|錯誤 來源：(agent|使用者|環境) 分類：(需求|實作|工具|環境|流程)|審查 [^\]]+|批准 v\d+|升級|停止|範圍外)\]\s*\S/;
+const TAG_RE = /^\[(完成|紀錄|證據 (標準\d+[^\]]*|基準)|未驗證 標準\d+[^\]]*|錯誤 來源：(agent|使用者|環境) 分類：(需求|實作|工具|環境|流程)|審查 [^\]]+|批准 v\d+|升級|停止|範圍外)\]\s*\S/;
 
 const FIELD_VALIDATORS = {
   '狀態': (v) => lib.ALL_STATUSES.includes(v) || `狀態必須是：${lib.ALL_STATUSES.join('、')}`,
@@ -621,6 +624,7 @@ function checkLine(l) {
   if (/[\r\n]/.test(l)) die('紀錄行不能含換行：一行紀錄只能是一行，多行請拆成多個參數');
   if (!TAG_RE.test(l)) die(`紀錄行格式不符：${l}\n合法標籤見 --help`);
   if (l.startsWith('[證據') && l.includes('@樹:')) die(`[證據] 行不能自己寫 @樹:（指紋由 log.js 依目前工作樹自動附上）：拿掉 @樹: 那段後重寫：${l}`);
+  if (/^\[證據[^\]]*\]\s*需使用者手動確認/.test(l)) die(`還沒驗的標準不能記成 [證據]：改記 [未驗證 標準N] <原因>，交使用者確認後再記 [證據 標準N] 使用者確認「原話」…：${l}`);
 }
 
 const TREE_FIX = '把讀不了的檔加進 .gitignore、關掉占用它的程式後重試；處理不了就 --set 狀態=待使用者 --set "下一步=…" 交使用者決定';
@@ -891,9 +895,9 @@ function main() {
   }
   if (fields['狀態'] === lib.STATUS.DONE && task.fields['狀態'] !== lib.STATUS.DONE) {
     const tierChanged = args.sets.some(([k, v]) => k === '等級' && v !== task.fields['等級']);
-    const nums = criteriaNums(parseSections(task.text).latestPlan);
+    const plan = parseSections(task.text).latestPlan;
     const tree = currentTree(root);
-    const problems = gateProblems(fields, task.lines.slice(task.headerEnd + 1).concat(newLines), tierChanged, nums, tree.id);
+    const problems = gateProblems(fields, task.lines.slice(task.headerEnd + 1).concat(newLines), tierChanged, criteriaNums(plan), tree.id, manualCriteria(plan));
     if (problems.length) {
       die(`完成門檻沒過，狀態沒有改成完成：\n${problems.map((p, i) => `  ${i + 1}. ${p}`).join('\n')}\n` +
         (tree.id ? '' : `算指紋時 git 的輸出：${tree.errs.join('；') || '（無）'}\n`) +
