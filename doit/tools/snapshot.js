@@ -4,7 +4,9 @@
 // 使用 SHA-1 雜湊比對已追蹤與未追蹤檔，徹底消除 commit=off 未追蹤檔盲點與多批派工核對衝突。
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const lib = require('../hooks/lib.js');
 
@@ -214,6 +216,39 @@ function diffSince(root, task, labelOpt) {
   };
 }
 
+// 目前工作樹內容（不含 .doit、照 .gitignore）的 tree SHA；用暫存 index 算，不動真正的 index 與工作樹。
+// 同內容不論有沒有 commit 都同值；算不出回 null，git 的 stderr 推進 errs
+function treeId(root, errs = []) {
+  let idx = gitOut(['rev-parse', '--path-format=absolute', '--git-path', 'index'], root);
+  if (idx === null) {
+    // git < 2.31 沒有 --path-format：相對路徑以工作目錄解析
+    const rel = gitOut(['rev-parse', '--git-path', 'index'], root);
+    if (rel === null) { errs.push('git rev-parse --git-path index 失敗'); return null; }
+    idx = path.resolve(root, rel.trim());
+  } else idx = idx.trim();
+  const tmp = path.join(os.tmpdir(), `doit-index-${process.pid}-${crypto.randomBytes(6).toString('hex')}`);
+  try {
+    if (fs.existsSync(idx)) fs.copyFileSync(idx, tmp);
+    const env = { ...process.env, GIT_INDEX_FILE: tmp };
+    const run = (args) => {
+      const r = spawnSync('git', args, { cwd: root, encoding: 'utf8', env });
+      if (!r.error && r.status === 0) return r.stdout;
+      errs.push(`git ${args[0]}：${String(r.stderr || (r.error && r.error.message) || '').trim()}`);
+      return null;
+    };
+    // 不用 :(exclude).doit：.doit 已被忽略時 git add 會因 pathspec 指到被忽略的路徑而 exit 1
+    if (run(['add', '-A', '--', '.']) === null) return null;
+    if (run(['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', lib.WF_DIR]) === null) return null;
+    const tree = run(['write-tree']);
+    return tree && tree.trim() ? tree.trim() : null;
+  } catch (e) {
+    errs.push(e.message);
+    return null;
+  } finally {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* 暫存檔刪不掉不影響結果 */ }
+  }
+}
+
 function checkAllowed(changed, allowList) {
   const allowed = new Set(allowList.map((f) => lib.normalize(f).replace(/^\.\//, '').trim()).filter(Boolean));
   const outOfScope = changed.filter((f) => !allowed.has(lib.normalize(f).replace(/^\.\//, '')));
@@ -228,5 +263,6 @@ module.exports = {
   listSnapshots,
   createSnapshot,
   diffSince,
+  treeId,
   checkAllowed,
 };

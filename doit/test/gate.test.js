@@ -72,7 +72,7 @@ const gNl = runLog(['--new', 'nl', '[紀錄] a\r\n[完成] b'], ga, 'G');
 check('標準 8：--new 帶含換行的紀錄行被拒，不留任務檔', gNl.code === 1 && gNl.err.includes('不能含換行') && !fs.existsSync(tfile('nl', ga)), gNl.err);
 // 標準 8
 gate('標準 8：低風險、計畫版本 1、證據寫在同一次 --close 完成、沒有審查時通過', ['--set', '等級=低', ...PV], [], ['--close', '完成', EV], true);
-check('標準 8：同一次 --close 帶的證據行有寫入', /\] \[證據 標準1\] 測試通過\n/.test(gText()));
+check('標準 8：同一次 --close 帶的證據行有寫入', /\] \[證據 標準1\] 測試通過 @樹:[0-9a-f]{12}\n/.test(gText()));
 runLog(['--new', `g${++gN}`], ga, 'G');
 check('--new 沒帶等級時不記等級紀錄', /\[紀錄\] 任務建立\n/.test(gText()) && !/等級 →/.test(gText()));
 const g8a =runLog(['--close', '中止'], ga, 'G');
@@ -124,38 +124,40 @@ console.log('\n[22b] 完成門檻：逐條驗收標準檢查證據（直接呼�
 const { gateProblems } = require('../tools/gate');
 const { parseSections, criteriaNums } = require('../tools/task-parser');
 const F = { '計畫版本': '1', '等級': '低' };
-const at = (...ls) => ls.map((l) => `[2026-12-02 10:00:00] ${l}`);
+const T = '0123456789ab';
+// 證據行照 log.js 寫入的樣子附上目前指紋
+const at = (...ls) => ls.map((l) => `[2026-12-02 10:00:00] ${l}${l.startsWith('[證據') ? ` @樹:${T}` : ''}`);
 const evMsg = (r) => r.filter((s) => s.startsWith('缺證據')).join('｜');
 const plan = parseSections(['## 計畫 v1', '### 驗收標準', '| # | 標準 | 怎麼證明 |', '|---|---|---|', '| 1 | a | x |', '| 2 | b | y |', '| 10 | c | z |', ''].join('\n')).latestPlan;
 check('criteriaNums 取驗收標準表第一欄編號', JSON.stringify(criteriaNums(plan)) === '[1,2,10]', JSON.stringify(criteriaNums(plan)));
 check('criteriaNums 沒有計畫時回空陣列', JSON.stringify(criteriaNums(parseSections('## 紀錄\n').latestPlan)) === '[]');
-const r3a = evMsg(gateProblems(F, at('[證據 標準10] x', '[證據 標準2] y'), false, [1, 2, 10]));
+const r3a = evMsg(gateProblems(F, at('[證據 標準10] x', '[證據 標準2] y'), false, [1, 2, 10], T));
 check('標準 3：只有標準10 的證據時列「標準 1」不列 10', r3a.startsWith('缺證據：標準 1 沒有對應'), r3a);
-const r3b = evMsg(gateProblems(F, at('[證據 標準1] x', '[證據 標準2] y'), false, [1, 2, 10]));
+const r3b = evMsg(gateProblems(F, at('[證據 標準1] x', '[證據 標準2] y'), false, [1, 2, 10], T));
 check('標準 3：只有標準1 的證據時列「標準 10」', r3b.startsWith('缺證據：標準 10 沒有對應'), r3b);
-const r5a = gateProblems(F, at('[證據 標準1、2] x'), false, [1, 2]);
+const r5a = gateProblems(F, at('[證據 標準1、2] x'), false, [1, 2], T);
 check('標準 5：[證據 標準1、2] 算 1 與 2 都有證據', r5a.length === 0, r5a.join('｜'));
-const r5b = gateProblems(F, at('[證據 標準1,標準2] x'), false, [1, 2]);
+const r5b = gateProblems(F, at('[證據 標準1,標準2] x'), false, [1, 2], T);
 check('標準 5：[證據 標準1,標準2] 算 1 與 2 都有證據', r5b.length === 0, r5b.join('｜'));
-const r5c = evMsg(gateProblems(F, at('[證據 標準1 第2次] x'), false, [1, 2]));
+const r5c = evMsg(gateProblems(F, at('[證據 標準1 第2次] x'), false, [1, 2], T));
 check('標準 5：[證據 標準1 第2次] 只算 1，缺標準 2', r5c.startsWith('缺證據：標準 2 沒有對應'), r5c);
 const planFmt = parseSections(['## 計畫 v1', '### 驗收標準', '| # | 標準 | 怎麼證明 |', '|---|---|---|', '| 1 | a | x |', '| **2** | b | y |', '| 3. | c | z |', ''].join('\n')).latestPlan;
 check('criteriaNums 第一欄寫成 1、**2**、3. 都取到', JSON.stringify(criteriaNums(planFmt)) === '[1,2,3]', JSON.stringify(criteriaNums(planFmt)));
-const r7a = evMsg(gateProblems(F, at('[證據 標準1（重跑第2、3次）] x'), false, [1, 2, 3]));
+const r7a = evMsg(gateProblems(F, at('[證據 標準1（重跑第2、3次）] x'), false, [1, 2, 3], T));
 check('[證據 標準1（重跑第2、3次）] 只算 1，缺標準 2、3', r7a.startsWith('缺證據：標準 2、標準 3 沒有對應'), r7a);
-const r7b = evMsg(gateProblems(F, at('[證據 標準1 見 2、3 的說明] x'), false, [1, 2, 3]));
+const r7b = evMsg(gateProblems(F, at('[證據 標準1 見 2、3 的說明] x'), false, [1, 2, 3], T));
 check('[證據 標準1 見 2、3 的說明] 只算 1，缺標準 2、3', r7b.startsWith('缺證據：標準 2、標準 3 沒有對應'), r7b);
-const r7c = evMsg(gateProblems(F, at('[證據 標準1、2 第2次] x'), false, [1, 2, 3]));
+const r7c = evMsg(gateProblems(F, at('[證據 標準1、2 第2次] x'), false, [1, 2, 3], T));
 check('[證據 標準1、2 第2次] 算 1 與 2，缺標準 3', r7c.startsWith('缺證據：標準 3 沒有對應'), r7c);
-const r7d = gateProblems(F, at('[證據 標準1，2] x'), false, [1, 2]);
+const r7d = gateProblems(F, at('[證據 標準1，2] x'), false, [1, 2], T);
 check('[證據 標準1，2]（全形逗號）算 1 與 2 都有證據', r7d.length === 0, r7d.join('｜'));
-const r7e = evMsg(gateProblems(F, at('[證據 標準1、2次] x'), false, [1, 2]));
+const r7e = evMsg(gateProblems(F, at('[證據 標準1、2次] x'), false, [1, 2], T));
 check('[證據 標準1、2次] 數字後緊接別的字不算，缺標準 2', r7e.startsWith('缺證據：標準 2 沒有對應'), r7e);
-const r7f = evMsg(gateProblems(F, at('[證據 標準1、23次] x'), false, [1, 2, 23]));
+const r7f = evMsg(gateProblems(F, at('[證據 標準1、23次] x'), false, [1, 2, 23], T));
 check('[證據 標準1、23次] 只算 1，缺標準 2、23', r7f.startsWith('缺證據：標準 2、標準 23 沒有對應'), r7f);
-const r7g = evMsg(gateProblems(F, at('[證據 標準1-3] x'), false, [1, 3]));
+const r7g = evMsg(gateProblems(F, at('[證據 標準1-3] x'), false, [1, 3], T));
 check('[證據 標準1-3] 整段不算，缺標準 1、3', r7g.startsWith('缺證據：標準 1、標準 3 沒有對應'), r7g);
-const r7h = evMsg(gateProblems(F, at('[證據 標準1(修改後、2)] x'), false, [1, 2]));
+const r7h = evMsg(gateProblems(F, at('[證據 標準1(修改後、2)] x'), false, [1, 2], T));
 check('[證據 標準1(修改後、2)]（半形括號）只算 1，缺標準 2', r7h.startsWith('缺證據：標準 2 沒有對應'), r7h);
 check('缺證據訊息說明可接受的寫法', r7h.includes('編號後只能接空白或括號') && r7h.includes('多個編號用頓號或逗號分隔'), r7h);
 const planFmt2 = parseSections(['## 計畫 v1', '### 驗收標準', '| # | 標準 | 怎麼證明 |', '|---|---|---|', '| 1 | a | x |', '| `2` | b | y |', '| 3) | c | z |', '| #4 | d | w |', ''].join('\n')).latestPlan;
@@ -170,11 +172,19 @@ const critOf = (cell) => parseStepsTable(parseSections(['## 計畫 v1', '### 實
 check('對應標準的範圍展開：1–7, 11／8-10／2 ~ 4 逐一列出，7–5 與 1, 2 維持原樣',
   critOf('1–7, 11') === '1,2,3,4,5,6,7,11' && critOf('8-10') === '8,9,10' && critOf('2 ~ 4') === '2,3,4' && critOf('7–5') === '7,5' && critOf('1, 2') === '1,2',
   ['1–7, 11', '8-10', '2 ~ 4', '7–5', '1, 2'].map(critOf).join(' | '));
-const r5d = evMsg(gateProblems(F, at('[紀錄] x'), false, [1, 2]));
+const r5d = evMsg(gateProblems(F, at('[紀錄] x'), false, [1, 2], T));
 check('多條都缺時列在同一條訊息', r5d.startsWith('缺證據：標準 1、標準 2 沒有對應'), r5d);
-const r6 = evMsg(gateProblems(F, at('[紀錄] x'), false));
+const r6 = evMsg(gateProblems(F, at('[紀錄] x'), false, [], T));
 check('標準 6：沒傳編號時維持舊規則（缺證據、至少要一行）', r6.startsWith('缺證據：至少要一行'), r6);
-check('標準 6：沒傳編號時有任一證據行即過', gateProblems(F, at('[證據 標準7] x'), false).length === 0);
+check('標準 6：沒傳編號時有任一證據行即過', gateProblems(F, at('[證據 標準7] x'), false, [], T).length === 0);
+const stale = (l, t) => `[2026-12-02 10:00:00] ${l}${t ? ` @樹:${t}` : ''}`;
+const rSt = gateProblems(F, [stale('[證據 標準1] x', 'fedcba987654'), stale('[證據 標準2] y'), ...at('[證據 標準3] z')], false, [1, 2, 3], T);
+check('指紋不符或沒有指紋的證據算過期，逐條列出標準 1、2，不列新鮮的 3',
+  rSt.length === 1 && rSt[0].includes('過期') && rSt[0].includes('標準 1、標準 2') && !rSt[0].includes('標準 3') && !rSt.some((s) => s.startsWith('缺證據')), rSt.join('｜'));
+const rNull = gateProblems(F, at('[證據 標準1] x'), false, [1], null);
+check('算不出目前指紋（null）時回一條問題，不放行', rNull.length === 1 && rNull[0].includes('指紋') && rNull[0].includes('--set 狀態=待使用者'), rNull.join('｜'));
+const rFb = gateProblems(F, [stale('[證據 標準1] x', 'fedcba987654')], false, [], T);
+check('沒有驗收標準表的退回分支也只認新鮮證據：只有過期行 → 一條過期問題', rFb.length === 1 && rFb[0].includes('過期'), rFb.join('｜'));
 }
 
 console.log('\n[22c] 完成門檻：log.js 依最新計畫的驗收標準表逐條要求證據');
@@ -214,6 +224,122 @@ const r4c = runLog(['--close', '完成'], gc, 'C');
 check('v2 沒寫驗收標準節時沿用 v1 的 1、2、3，不退回「至少一行證據」', ok4c && r4c.code === 1 && r4c.err.includes('缺證據：標準 1、標準 2 沒有對應'), r4c.err);
 runLog(['--close', '中止'], gc, 'C');
 fs.rmSync(gc, { recursive: true, force: true });
+}
+
+console.log('\n[22d] 證據新鮮度：log.js 自動附工作樹指紋，完成時只認指紋等於目前工作樹的證據');
+{
+const crypto = require('crypto');
+const { git } = require('./helpers');
+const gd = mkRepo('doit-gated-');
+fs.writeFileSync(path.join(gd, '.gitignore'), '*.log\n');
+git(['add', '.gitignore'], gd);
+git(['commit', '-q', '-m', 'ignore'], gd);
+const dFile = (d = gd) => path.join(d, STATE, 'tasks', ptrText('D', d));
+const dText = (d = gd) => fs.readFileSync(dFile(d), 'utf8');
+const TREE_RE = / @樹:([0-9a-f]{12})$/;
+const evTrees = (d = gd) => dText(d).split('\n').filter((l) => /\] \[證據 /.test(l)).map((l) => (l.match(TREE_RE) || [])[1] || null);
+let dN = 0;
+// 低風險、計畫版本 1；withPlan 時在檔尾接只有標準 1 的驗收標準表
+const mkD = (withPlan, lines, d = gd) => {
+  const r = runLog(['--new', `d${++dN}`, '--set', '等級=低', '--set', '計畫版本=1', ...lines], d, 'D');
+  if (withPlan) fs.appendFileSync(dFile(d), ['', '## 計畫 v1', '### 驗收標準', '| # | 標準 | 怎麼證明 |', '|---|---|---|', '| 1 | s1 | p1 |', ''].join('\n'));
+  return r;
+};
+const closeD = (d = gd) => runLog(['--close', '完成'], d, 'D');
+const isDone = (r, d = gd) => r.code === 0 && fieldOf(dFile(d), '狀態') === '完成';
+// 把沒有指紋的證據行直接寫進任務檔（模擬舊行或手改）
+const injectStale = (d = gd) => fs.writeFileSync(dFile(d), dText(d).replace('## 紀錄\n', '## 紀錄\n[2026-12-01 10:00:00] [證據 標準1] 舊證據\n'));
+
+// 標準 1：--new 與一般寫入兩個入口都附指紋，同一工作樹兩次同值
+const n1 = mkD(true, ['[證據 標準1] 新建時'], gd);
+const w1 = runLog(['[證據 標準1] 一般寫入'], gd, 'D');
+const t1 = evTrees();
+check('標準 1：--new 與一般寫入的 [證據] 行結尾都是 @樹:<12 碼小寫十六進位>，同一工作樹兩次同值',
+  n1.code === 0 && w1.code === 0 && t1.length === 2 && t1.every((t) => t && t === t1[0]), n1.err + w1.err + JSON.stringify(t1));
+
+// 標準 6：寫證據前後 git status 與 index 檔雜湊不變
+fs.writeFileSync(path.join(gd, 'README.md'), '# test changed\n');
+fs.writeFileSync(path.join(gd, 'u.txt'), 'untracked\n');
+const idxHash = () => crypto.createHash('sha1').update(fs.readFileSync(path.join(gd, '.git', 'index'))).digest('hex');
+const st0 = git(['status', '--porcelain'], gd).stdout;
+const h0 = idxHash();
+const w6 = runLog(['[證據 標準1] 改檔後'], gd, 'D');
+const h1 = idxHash();
+const st1 = git(['status', '--porcelain'], gd).stdout;
+check('標準 6：寫證據前後 git status --porcelain 與 .git/index 雜湊相同，且有附指紋',
+  w6.code === 0 && st0 === st1 && st0.includes('README.md') && st0.includes('u.txt') && h0 === h1 && evTrees().length === 3 && evTrees()[2] !== null, w6.err + st0 + st1);
+check('標準 1：工作樹內容改了之後指紋跟著變', evTrees()[2] !== t1[0], JSON.stringify(evTrees()));
+const c6 = closeD();
+check('標準 6：最後一行證據是新鮮的 → 完成成功', isDone(c6), c6.err);
+git(['add', '-A'], gd);
+git(['commit', '-q', '-m', 'c6'], gd);
+
+// 標準 2：記證據後只改 .doit 內的檔仍可完成
+mkD(true, ['[證據 標準1] x']);
+fs.writeFileSync(path.join(gd, STATE, 'other.txt'), 'doit 內的檔\n');
+runLog(['[紀錄] 只改任務檔'], gd, 'D');
+const c2 = closeD();
+check('標準 2：記證據後只改 .doit/ 內的檔（任務檔、其他檔）→ 完成成功', isDone(c2), c2.err);
+
+// 標準 3：改已追蹤檔 → 擋下、任務檔不變；重記後成功
+mkD(true, ['[證據 標準1] x']);
+fs.writeFileSync(path.join(gd, 'README.md'), '# test changed again\n');
+const b3 = dText();
+const c3 = closeD();
+check('標準 3：記證據後改已追蹤檔 → exit 1、任務檔不變，訊息含「標準 1」「過期」與重跑後重記',
+  c3.code === 1 && dText() === b3 && ['標準 1', '過期', '重跑', '[證據 標準N]'].every((s) => c3.err.includes(s)), c3.err);
+runLog(['[證據 標準1] 重跑'], gd, 'D');
+const c3b = closeD();
+check('標準 3：重記一行證據後完成成功', isDone(c3b), c3b.err);
+
+// 標準 4：新增未忽略的未追蹤檔被擋；git add＋commit 內容不變可過；被忽略的檔可過
+mkD(true, ['[證據 標準1] x']);
+fs.writeFileSync(path.join(gd, 'new.txt'), 'new\n');
+const c4a = closeD();
+check('標準 4：記證據後新增未被忽略的未追蹤檔 → 完成被擋（過期）', c4a.code === 1 && c4a.err.includes('過期'), c4a.err);
+runLog(['--close', '中止'], gd, 'D');
+mkD(true, ['[證據 標準1] x']);
+git(['add', '-A'], gd);
+git(['commit', '-q', '-m', 'c4'], gd);
+const c4b = closeD();
+check('標準 4：記證據後 git add＋git commit（內容不變）→ 完成成功', isDone(c4b), c4b.err);
+mkD(true, ['[證據 標準1] x']);
+fs.writeFileSync(path.join(gd, 'debug.log'), 'ignored\n');
+const c4c = closeD();
+check('標準 4：記證據後新增被 .gitignore 忽略的檔 → 完成成功', isDone(c4c), c4c.err);
+
+// 標準 5：不能自帶指紋；沒有指紋的舊行算過期；退回分支也只認新鮮證據；非證據行提到 @樹: 可以
+const f5n = runLog(['--new', 'd-forge', '[證據 標準1] x @樹:abc'], gd, 'D');
+check('標準 5：--new 帶自寫 @樹: 的 [證據] 行 → exit 1、不留任務檔', f5n.code === 1 && f5n.err.includes('@樹:') && !fs.existsSync(tfile('d-forge', gd)), f5n.err);
+mkD(true, []);
+const f5 = runLog(['[證據 標準1] x @樹:abc'], gd, 'D');
+check('標準 5：[證據] 行自己寫 @樹: → exit 1、沒寫入', f5.code === 1 && f5.err.includes('@樹:') && !dText().includes('@樹:abc'), f5.err);
+const k5 = runLog(['[紀錄] 說明 @樹: 的格式'], gd, 'D');
+check('標準 5：[紀錄] 行提到 @樹: → 接受', k5.code === 0 && dText().includes('[紀錄] 說明 @樹: 的格式'), k5.err);
+injectStale();
+const c5 = closeD();
+check('標準 5：直接寫進任務檔、沒有 @樹: 的 [證據 標準1] → 完成被擋（過期）', c5.code === 1 && c5.err.includes('過期') && c5.err.includes('標準 1'), c5.err);
+runLog(['--close', '中止'], gd, 'D');
+mkD(false, []);
+injectStale();
+const c5b = closeD();
+check('標準 5：沒有驗收標準表、只有過期證據行 → 完成被擋', c5b.code === 1 && c5b.err.includes('過期'), c5b.err);
+runLog(['[證據 標準1] 新鮮'], gd, 'D');
+const c5c = closeD();
+check('標準 5：沒有驗收標準表、補一行新鮮證據 → 完成成功', isDone(c5c), c5c.err);
+
+// 標準 6：git worktree 開出的目錄（.git 是檔案）也能附指紋並完成
+const wt = path.join(path.dirname(gd), path.basename(gd) + '-wt');
+const wa = git(['worktree', 'add', '-q', wt, '-b', 'wt-branch'], gd);
+const isGitFile = fs.existsSync(path.join(wt, '.git')) && fs.statSync(path.join(wt, '.git')).isFile();
+const nw = mkD(true, ['[證據 標準1] worktree 裡'], wt);
+const tw = nw.code === 0 ? evTrees(wt) : [];
+const cw = closeD(wt);
+check('標準 6：git worktree 目錄寫證據成功並附指紋，之後完成成功',
+  wa.status === 0 && isGitFile && nw.code === 0 && tw.length === 1 && tw[0] !== null && isDone(cw, wt), wa.stderr + nw.err + cw.err + JSON.stringify(tw));
+git(['worktree', 'remove', '--force', wt], gd);
+fs.rmSync(wt, { recursive: true, force: true });
+fs.rmSync(gd, { recursive: true, force: true });
 }
 
 done();

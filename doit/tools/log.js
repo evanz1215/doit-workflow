@@ -76,6 +76,8 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
   [紀錄] …
   [證據 標準N] …        [證據 標準N 說明] …（編號後可接說明，如「基準側」「修改後」）
   [證據 基準] …（基準檢查無新失敗）
+  [證據 …] 行寫入時結尾自動加 @樹:<12 碼>（目前工作樹內容的指紋，不含 .doit、照 .gitignore）；自己寫 @樹: 會被拒；
+  算不出指紋時不寫入
   [錯誤 來源：agent|使用者|環境 分類：需求|實作|工具|環境|流程] …
   [審查 reviewer @<sha>] 結論：…        [審查 verifier @<sha>] 結論：…（高風險）
   [審查 plan-critic @vN] 結論：…（高風險，階段 3）
@@ -95,6 +97,8 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
 完成門檻（狀態從非完成改成完成時檢查，含 --close 完成；--close 中止不檢查）：
   - 計畫版本 ≥ 1（缺欄當 0）；最新「## 計畫 vN」驗收標準表的每個編號（該版沒寫這節時沿用前一版）在紀錄（含這次帶的行）都要有
     [證據 標準N]（一行可寫「標準1、2」），缺的編號逐一列出；解析不到驗收標準表時退回至少一行 [證據 標準N]
+  - 只算 @樹: 等於目前工作樹指紋的證據行；記證據後又改了 .doit 以外的檔（含新增未忽略的檔），或沒有 @樹:（舊行、手改）
+    算「過期」，逐條列出要重跑的標準，重跑後重記；commit 不改內容不算改動；算不出目前指紋時擋下
   - 等級取「等級」欄與紀錄裡所有「[紀錄] 等級 → X」中最高的（缺欄當中）；同一次呼叫改等級又設完成會被拒
   - 中風險要 reviewer、高風險要 verifier 與 reviewer 的結論行 [審查 <who> @<sha>] 結論：…；低風險不查審查
   - 最後一輪結論行之後的 [審查 <who>] [blocker|major] 意見：寫「→ 已修正」或（只限 major）「→ 不採納：<理由>」算已處理；
@@ -616,6 +620,27 @@ function printRef(name) {
 function checkLine(l) {
   if (/[\r\n]/.test(l)) die('紀錄行不能含換行：一行紀錄只能是一行，多行請拆成多個參數');
   if (!TAG_RE.test(l)) die(`紀錄行格式不符：${l}\n合法標籤見 --help`);
+  if (l.startsWith('[證據') && l.includes('@樹:')) die(`[證據] 行不能自己寫 @樹:（指紋由 log.js 依目前工作樹自動附上）：拿掉 @樹: 那段後重寫：${l}`);
+}
+
+const TREE_FIX = '把讀不了的檔加進 .gitignore、關掉占用它的程式後重試；處理不了就 --set 狀態=待使用者 --set "下一步=…" 交使用者決定';
+let treeCache;
+// 目前工作樹指紋前 12 碼與 git 的錯誤輸出；一次呼叫只算一次，證據行與完成門檻用同一個值
+function currentTree(root) {
+  if (!treeCache) {
+    const errs = [];
+    const id = snapshot.treeId(root, errs);
+    treeCache = { id: id ? id.slice(0, 12) : null, errs };
+  }
+  return treeCache;
+}
+
+// [證據 …] 行結尾附目前工作樹指紋，完成門檻只認指紋等於當下工作樹的證據
+function tagEvidence(root, lines) {
+  if (!lines.some((l) => l.startsWith('[證據'))) return lines;
+  const t = currentTree(root);
+  if (!t.id) die(`算不出工作樹指紋，紀錄行沒有寫入：${t.errs.join('；') || '（git 沒有輸出）'}\n${TREE_FIX}`);
+  return lines.map((l) => (l.startsWith('[證據') ? `${l.trimEnd()} @樹:${t.id}` : l));
 }
 
 function main() {
@@ -680,6 +705,7 @@ function main() {
     } catch (e) {
       die(`--new 需要 git repo 且至少有一個 commit：${String(e.stderr || e.message).trim()}`);
     }
+    const newLines = tagEvidence(root, args.lines);
     ensureExcluded(root);
     fields['分支'] = fields['分支'] || '尚未建立';
     const body = [
@@ -696,7 +722,7 @@ function main() {
       stamp('[紀錄] 任務建立'),
       // 明確給的等級要留紀錄：完成門檻依紀錄裡最高的等級，防止事後降級
       ...(args.sets.some(([k]) => k === '等級') ? [stamp(`[紀錄] 等級 → ${fields['等級']}`)] : []),
-      ...args.lines.map(stamp),
+      ...newLines.map(stamp),
     ];
     const ptrPath = path.join(sessionsDir, SESSION);
     // 同 session 指向已結束任務的舊指標：失敗時要還原
@@ -858,7 +884,7 @@ function main() {
       ![lib.STATUS.DONE, lib.STATUS.ABORTED].includes(newStatus)) fields['下一步'] = '';
 
   args.lines.forEach(checkLine);
-  const newLines = args.lines.map(stamp);
+  const newLines = tagEvidence(root, args.lines).map(stamp);
   for (const [k, v] of args.sets) {
     // 批准不自動留紀錄：階段 4 已要求 agent 手寫 [批准 vN] 「原話」，避免重複兩行
     if (['狀態', '計畫版本', '等級'].includes(k)) newLines.push(stamp(`[紀錄] ${k} → ${v}`));
@@ -866,9 +892,11 @@ function main() {
   if (fields['狀態'] === lib.STATUS.DONE && task.fields['狀態'] !== lib.STATUS.DONE) {
     const tierChanged = args.sets.some(([k, v]) => k === '等級' && v !== task.fields['等級']);
     const nums = criteriaNums(parseSections(task.text).latestPlan);
-    const problems = gateProblems(fields, task.lines.slice(task.headerEnd + 1).concat(newLines), tierChanged, nums);
+    const tree = currentTree(root);
+    const problems = gateProblems(fields, task.lines.slice(task.headerEnd + 1).concat(newLines), tierChanged, nums, tree.id);
     if (problems.length) {
       die(`完成門檻沒過，狀態沒有改成完成：\n${problems.map((p, i) => `  ${i + 1}. ${p}`).join('\n')}\n` +
+        (tree.id ? '' : `算指紋時 git 的輸出：${tree.errs.join('；') || '（無）'}\n`) +
         '這次帶的紀錄行沒有寫入，補齊後要重新帶。沒有跳過旗標；真要跳過由使用者手改任務檔。');
     }
   }

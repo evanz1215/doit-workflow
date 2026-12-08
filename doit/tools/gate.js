@@ -84,17 +84,30 @@ function evidenceNums(lines) {
   return got;
 }
 
-// fields 是寫入後的頂端欄位；body 是舊內容加這次的新紀錄行；criteriaNums 是計畫驗收標準編號，空時退回至少一行證據
-function gateProblems(fields, body, tierChanged, criteriaNums = []) {
+const TREE_RE = / @樹:([0-9a-f]{12})$/;
+const staleMsg = (what) => `證據過期：${what}的 [證據] 行記在工作樹最後一次改動之前（@樹: 與目前工作樹指紋不符或沒有指紋）；重跑該標準的驗證後重記一行 [證據 標準N] …；${FIX_BACK}`;
+
+// fields 是寫入後的頂端欄位；body 是舊內容加這次的新紀錄行；criteriaNums 是計畫驗收標準編號，空時退回至少一行證據；
+// currentTree 是目前工作樹指紋前 12 碼，只有 @樹: 等於它的證據行算數
+function gateProblems(fields, body, tierChanged, criteriaNums = [], currentTree = null) {
   const lines = body.map((l) => l.match(STAMP_RE)).filter(Boolean).map((m) => m[4]);
   const out = [];
   if (tierChanged) out.push('同一次呼叫改了等級又設完成，不允許；先另一次呼叫改等級（門檻仍依紀錄裡最高的等級）');
   if (!(Number(fields['計畫版本'] || 0) >= 1)) out.push(`計畫版本是 ${fields['計畫版本'] || '（缺欄）'}，要 ≥ 1：--set 計畫版本=N ${FIX_BACK}`);
-  if (criteriaNums.length) {
-    const got = evidenceNums(lines);
-    const miss = criteriaNums.filter((n) => !got.has(n));
+  const evLines = lines.filter((l) => l.startsWith('[證據 標準'));
+  const isFresh = (l) => (l.match(TREE_RE) || [])[1] === currentTree;
+  const fresh = evLines.filter(isFresh), stale = evLines.filter((l) => !isFresh(l));
+  if (!currentTree) {
+    out.push(`算不出目前工作樹指紋，無法確認證據是否新鮮：把讀不了的檔加進 .gitignore、關掉占用它的程式後重試；處理不了：${FIX_USER}`);
+  } else if (criteriaNums.length) {
+    const got = evidenceNums(fresh), old = evidenceNums(stale);
+    const miss = criteriaNums.filter((n) => !got.has(n) && !old.has(n));
+    const expired = criteriaNums.filter((n) => !got.has(n) && old.has(n));
+    if (expired.length) out.push(staleMsg(`${expired.map((n) => `標準 ${n}`).join('、')} `));
     if (miss.length) out.push(`缺證據：${miss.map((n) => `標準 ${n}`).join('、')} 沒有對應的 [證據 標準N] …（編號後只能接空白或括號；多個編號用頓號或逗號分隔，例如 [證據 標準1、2]）；${FIX_BACK}`);
-  } else if (!lines.some((l) => l.startsWith('[證據 標準'))) out.push(`缺證據：至少要一行 [證據 標準N] …；${FIX_BACK}`);
+  } else if (!fresh.length) {
+    out.push(stale.length ? staleMsg('現有') : `缺證據：至少要一行 [證據 標準N] …；${FIX_BACK}`);
+  }
   // 缺欄當成中；紀錄裡出現過更高的等級就照最高的，事後降級不會放寬門檻
   let tier = TIER_RANK[fields['等級']] ?? 1;
   for (const l of lines) {
