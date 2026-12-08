@@ -219,20 +219,20 @@ function diagnoseReview(lines, root, task, tier, log) {
 
   const anyNoReReview = required.some((w) => log.reviews[w].noReReview);
   if (anyNoReReview) {
-    lines.push('斷點：審查時間點 3（已記 [紀錄] 不重審：只動測試檔）');
-    lines.push('建議動作：重跑受影響步驟的驗證並補記 [證據 標準N]，再進階段 8 完成門檻');
+    lines.push('斷點：審查時間點 3（已記 [紀錄] 不重審：只新增測試）');
+    lines.push('建議動作：重跑全部驗收標準並重記證據（[證據 標準N]），再進階段 8 完成門檻');
     return;
   }
 
   const anyFixed = required.some((w) => log.reviews[w].fixes.blocker + log.reviews[w].fixes.major > 0);
   if (anyFixed) {
-    let decision = '保守視為動到測試以外的檔案，建議記 [紀錄] 重審並重審';
+    let decision = '保守視為需要重審，建議記 [紀錄] 重審並重審';
     if (latestSnap) {
       try {
         const d = diffSince(root, task, latestSnap);
-        decision = d.touchedNonTest
-          ? `快照 ${latestSnap} 顯示動到非測試檔（${d.nonTestFiles.join('、')}）→ 記 [紀錄] 重審：${required.join('、')} 並派重審`
-          : `快照 ${latestSnap} 顯示僅動測試檔（${d.changed.join('、') || '無'}）→ 記 [紀錄] 不重審：只動測試檔，重跑受影響驗證後進階段 8`;
+        decision = d.needReReview
+          ? `快照 ${latestSnap} 顯示需要重審（${d.reReviewFiles.join('、')}）→ 記 [紀錄] 重審：${required.join('、')} 並派重審`
+          : `快照 ${latestSnap} 顯示只新增測試（${d.changed.join('、') || '無'}）→ 記 [紀錄] 不重審：只新增測試，重跑全部驗收標準並重記證據後進階段 8`;
       } catch { /* 沿用保守建議 */ }
     }
     lines.push(`斷點：審查時間點 3（意見已修完，尚未記錄重審或不重審）`);

@@ -179,17 +179,37 @@ function diffSince(root, task, labelOpt) {
   deleted.sort();
   untrackedChanged.sort();
   const changed = [...added, ...modified, ...deleted].sort();
-  const nonTestFiles = changed.filter((f) => !isTestFile(f));
-  const touchedNonTest = nonTestFiles.length > 0;
 
   const gitRefValid = spawnSync('git', ['cat-file', '-e', `${snap.gitRef}^{commit}`], { cwd: taskDir }).status === 0;
+  const backupRoot = path.join(dir, `${label}.untracked`);
+  // 只有確定沒有刪除行的測試檔才算純新增；任何拿不準的情況（刪檔、改名、binary、比對基準不在）都要重審
+  const pureAdd = (f) => {
+    if (!isTestFile(f) || deleted.includes(f)) return false;
+    if (added.includes(f)) return true;
+    const c = cur.get(f);
+    if (c && /[RC]/.test(c.code)) return false;
+    const prev = snap.files[f];
+    let r;
+    if (prev && prev.code === '??') {
+      const bPath = path.join(backupRoot, f);
+      if (!fs.existsSync(bPath)) return false;
+      r = spawnSync('git', ['diff', '--no-index', '--numstat', '--', bPath, path.join(taskDir, f)], { cwd: taskDir, encoding: 'utf8' });
+    } else {
+      if (!gitRefValid) return false;
+      r = spawnSync('git', ['diff', '--numstat', snap.gitRef, '--', f], { cwd: taskDir, encoding: 'utf8' });
+    }
+    // --no-index 有差異時 exit 1
+    if (r.error || (r.status !== 0 && r.status !== 1)) return false;
+    return r.stdout.split('\n').filter(Boolean).every((l) => l.split('\t')[1] === '0');
+  };
+  const reReviewFiles = changed.filter((f) => !pureAdd(f));
+  const needReReview = reReviewFiles.length > 0;
   const baseSha = task.fields['起始SHA'] || 'HEAD';
   const normDir = lib.normalize(taskDir);
   const diffCmd = gitRefValid
     ? `git -C "${normDir}" diff ${snap.gitRef}`
     : `git -C "${normDir}" diff ${baseSha}`;
 
-  const backupRoot = path.join(dir, `${label}.untracked`);
   const untrackedDiffs = untrackedChanged.map((f) => {
     const bPath = path.join(backupRoot, f);
     const cPath = path.join(taskDir, f);
@@ -208,8 +228,8 @@ function diffSince(root, task, labelOpt) {
     deleted,
     changed,
     untrackedChanged,
-    nonTestFiles,
-    touchedNonTest,
+    reReviewFiles,
+    needReReview,
     gitRefValid,
     diffCmd,
     untrackedDiffs,

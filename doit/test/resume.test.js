@@ -104,8 +104,8 @@ check('時間點 2：快照後已有檔案變更 → 判為修正進行中',
 
 runLog(['[紀錄] 已修正 reviewer blocker：漏判空值 → 補空值檢查'], r2, 'A');
 const rev3a = runLog(['--resume-check'], r2, 'A');
-check('時間點 3（未記重審行）：自動依快照判出動到非測試檔 src/a.js，建議記 [紀錄] 重審並重審',
-  rev3a.code === 0 && rev3a.out.includes('時間點 3') && rev3a.out.includes('動到非測試檔') && rev3a.out.includes('verifier、reviewer'), rev3a.out);
+check('時間點 3（未記重審行）：自動依快照判出需要重審 src/a.js，建議記 [紀錄] 重審並重審',
+  rev3a.code === 0 && rev3a.out.includes('時間點 3') && rev3a.out.includes('顯示需要重審（src/a.js）') && rev3a.out.includes('verifier、reviewer'), rev3a.out);
 
 runLog(['[紀錄] 重審：verifier、reviewer', '[審查 reviewer @def5678] 結論：可合併'], r2, 'A');
 const rev3b = runLog(['--resume-check'], r2, 'A');
@@ -153,7 +153,7 @@ fs.writeFileSync(path.join(r4, 'test', 'a.test.js'), 't\n');
 runLog(['[紀錄] 已修正 reviewer major：問題一 → 改 a', '[紀錄] 已修正 reviewer major：問題二 → 改測試'], r4, 'A');
 const subSnap = runLog(['--resume-check'], r4, 'A');
 check('同批有子快照時以批次快照 r1 判斷：動到非測試檔 src/a.js → 建議重審，不建議「不重審」',
-  subSnap.code === 0 && subSnap.out.includes('快照 r1 顯示動到非測試檔') && subSnap.out.includes('src/a.js') && !subSnap.out.includes('僅動測試檔'), subSnap.out);
+  subSnap.code === 0 && subSnap.out.includes('快照 r1 顯示需要重審') && subSnap.out.includes('src/a.js') && !subSnap.out.includes('只新增測試'), subSnap.out);
 runLog(['[紀錄] 重審：reviewer'], r4, 'A');
 const subRe = runLog(['--resume-check'], r4, 'A');
 check('已記重審時建議的 --rereview 用批次快照 r1，不是子快照',
@@ -169,4 +169,27 @@ runLog(['--set', '下一步=等釐清回答'], r5, 'A');
 const waitClar = runLog(['--resume-check'], r5, 'A');
 check('待使用者、計畫版本 0 且下一步是釐清 → 重新列出釐清問題', waitClar.code === 0 && waitClar.out.includes('重新列出未回答的阻擋型釐清問題'), waitClar.out);
 fs.rmSync(r5, { recursive: true, force: true });
+
+console.log('\n[R5] --resume-check：只新增測試可不重審（標準 11）');
+const r6 = mkRepo('doit-res6-');
+runLog(['--new', 'add-t', '--set', '等級=中', '--set', '狀態=待審查', '--set', '下一步=等 reviewer 結果',
+  '[審查 reviewer @abc1234] 結論：需修正', '[審查 reviewer] [major] 缺邊界測試 → 要修'], r6, 'A');
+runLog(['--snapshot', 'r1'], r6, 'A');
+fs.mkdirSync(path.join(r6, 'test'), { recursive: true });
+fs.writeFileSync(path.join(r6, 'test', 'edge.test.js'), 'test(1);\n');
+runLog(['[紀錄] 已修正 reviewer major：缺邊界測試 → 新增 edge.test.js'], r6, 'A');
+const addOnly = runLog(['--resume-check'], r6, 'A');
+check('時間點 3（未記重審行）：快照判出只新增測試 → 建議記新字樣不重審並重跑全部驗收標準',
+  addOnly.code === 0 && addOnly.out.includes('快照 r1 顯示只新增測試（test/edge.test.js）') && addOnly.out.includes('[紀錄] 不重審：只新增測試') &&
+  addOnly.out.includes('重跑全部驗收標準並重記證據') && !addOnly.out.includes('受影響'), addOnly.out);
+runLog(['[紀錄] 不重審：只動測試檔'], r6, 'A');
+const oldWord = runLog(['--resume-check'], r6, 'A');
+check('記舊字樣「不重審：只動測試檔」不算已記不重審 → 仍停在尚未記錄重審或不重審',
+  oldWord.code === 0 && oldWord.out.includes('尚未記錄重審或不重審'), oldWord.out);
+runLog(['[紀錄] 不重審：只新增測試'], r6, 'A');
+const noRe = runLog(['--resume-check'], r6, 'A');
+check('已記 [紀錄] 不重審：只新增測試 → 時間點 3，建議重跑全部驗收標準並重記證據（不是受影響步驟）',
+  noRe.code === 0 && noRe.out.includes('時間點 3（已記 [紀錄] 不重審：只新增測試）') &&
+  noRe.out.includes('重跑全部驗收標準並重記證據') && !noRe.out.includes('受影響'), noRe.out);
+fs.rmSync(r6, { recursive: true, force: true });
 done();

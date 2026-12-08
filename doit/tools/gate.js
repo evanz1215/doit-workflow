@@ -22,7 +22,7 @@ function reviewProblems(lines, who) {
   const opRe = new RegExp(`^\\[審查 ${who}\\] \\[(blocker|major)\\] (.*)$`);
   const fixRe = new RegExp(`^\\[紀錄\\] 已修正 ${who} (blocker|major)：`);
   const reReviewRe = /^\[紀錄\] 重審：(.+)$/;
-  const noReReviewRe = /^\[紀錄\] 不重審：只動測試檔/;
+  const noReReviewRe = /^\[紀錄\] 不重審：只新增測試/;
 
   for (const l of lines.slice(last + 1)) {
     const rr = l.match(reReviewRe);
@@ -62,7 +62,7 @@ function reviewProblems(lines, who) {
   if (reReviewPending) {
     out.push(`${who} 在最後一輪結論後有「[紀錄] 重審：…」紀錄，尚未看到新的審查結論行；${FIX_BACK}`);
   } else if (fixes.blocker + fixes.major > 0 && !noReReview) {
-    out.push(`${who} 有已修正的 blocker／major，但尚未重審取得新結論，也沒有「[紀錄] 不重審：只動測試檔」；${FIX_BACK}`);
+    out.push(`${who} 有已修正的 blocker／major，但尚未重審取得新結論，也沒有「[紀錄] 不重審：只新增測試」；${FIX_BACK}`);
   }
   return out;
 }

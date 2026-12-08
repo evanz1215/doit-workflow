@@ -214,7 +214,7 @@ function parseLogEntries(recordText) {
           if (targets.includes(who)) reReviewDeclared = true;
           continue;
         }
-        if (/^\[紀錄\] 不重審：只動測試檔/.test(e.text)) { noReReview = true; continue; }
+        if (/^\[紀錄\] 不重審：只新增測試/.test(e.text)) { noReReview = true; continue; }
         const f = e.text.match(fixRe);
         if (f) { fixes[f[1]]++; continue; }
         const m = e.text.match(opRe);

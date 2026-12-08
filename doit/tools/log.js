@@ -843,7 +843,7 @@ function main() {
       `修改: ${fmt(d.modified)}\n` +
       `刪除: ${fmt(d.deleted)}\n` +
       `未追蹤變更: ${fmt(d.untrackedChanged)}\n` +
-      `動到測試以外的檔案: ${d.touchedNonTest ? `是（${d.nonTestFiles.join('、')}）` : '否（可不重審，記 [紀錄] 不重審：只動測試檔）'}\n` +
+      `需要重審: ${d.needReReview ? `是（${d.reReviewFiles.join('、')}）` : '否（只新增測試，可不重審，記 [紀錄] 不重審：只新增測試）'}\n` +
       `Diff 指令: ${d.diffCmd}${d.gitRefValid ? '' : '（快照已遺失，退回全量）'}\n`
     );
     for (const u of d.untrackedDiffs) {
