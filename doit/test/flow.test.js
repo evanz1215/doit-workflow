@@ -346,5 +346,40 @@ closeDone(tmp);
 check('任務完成後 gh pr merge 放行', allowed(gc('gh pr merge 12')));
 check('任務完成後 bash -c "git push" 放行', allowed(gc('bash -c "git push"')));
 
+console.log('\n[12] log.js 動作選項互斥：衝突時在寫任何東西之前報錯');
+const nx = runLog(['--new', 'opt-conflict', '--set', '類型=fix', '[紀錄] y'], tmp);
+check('--new 可帶 --set 與紀錄行', nx.code === 0 && /\[紀錄\] y/.test(taskText()) && /^類型: fix$/m.test(taskText()), nx.err);
+fs.appendFileSync(taskPath(), ['', '## 計畫 v1', '', '### 實作步驟', '| 步 | 做什麼 | 改哪些檔案 | 依賴 | 這一步的驗證 | 對應標準 |', '|---|---|---|---|---|---|',
+  '| 1 | 改 a.js | `src/a.js` | 無 | `node a.js` | 1 |', ''].join('\n'));
+const stateFiles = () => fs.readdirSync(path.join(tmp, STATE), { recursive: true }).map(String).sort().join('\n');
+const conflicts = [
+  [['--set', '下一步=X', '[紀錄] y', '--snapshot', 'p1'], ['--snapshot', '--set']],
+  [['--set', '分支=feat/x', '--set', '狀態=實作中', '--prompt', 'implementer', '--step', '1'], ['--prompt', '--set']],
+  [['--snapshot', 'a', '--diff-check', 'a'], ['--snapshot', '--diff-check']],
+  [['--show', '--lessons'], ['--show', '--lessons']],
+  [['--set', '下一步=X', '--step', '1'], ['--step', '--prompt']],
+  [['--snapshot', 'r1', '--allow', 'a'], ['--allow', '--diff-check']],
+  [['--lesson', 'project', '--hit'], ['--hit', '--lesson-bump']],
+  [['--set', '下一步=X', '--note', 'x'], ['--note', '--snapshot']],
+  [['--diff-check', 'r1', '--note', 'x'], ['--note', '--snapshot']],
+];
+for (const [argv, names] of conflicts) {
+  const beforeText = fs.readFileSync(taskPath());
+  const beforeFiles = stateFiles();
+  const r = runLog(argv, tmp);
+  check(`衝突 exit 1、訊息列出 ${names.join(' 與 ')}、沒有寫任何東西：${argv.join(' ')}`,
+    r.code === 1 && names.every((x) => r.err.includes(x)) && fs.readFileSync(taskPath()).equals(beforeText) && stateFiles() === beforeFiles, r.code + ' ' + r.err);
+}
+const twoCalls = runLog(['--set', '下一步=X', '--snapshot', 'p1'], tmp);
+check('動作與 --set 併用的訊息叫人分開成兩次呼叫', twoCalls.err.includes('分開成兩次呼叫'), twoCalls.err);
+const onlyWith = runLog(['--snapshot', 'r1', '--allow', 'a'], tmp);
+check('修飾選項搭錯的訊息指出它只能搭哪個動作', /--allow 只能搭 --diff-check/.test(onlyWith.err), onlyWith.err);
+for (const argv of [['--snapshot', 'r1', '--note', 'x'], ['--diff-check', 'r1', '--allow', 'a'], ['--prompt', 'implementer', '--step', '1', '--stdout'],
+  ['--config', 'commit=off'], ['--timing', '--all'], ['--lesson-bump', 'project', 'P-003', '--hit']]) {
+  const r = runLog(argv, tmp);
+  check(`合法組合照舊成功：${argv.join(' ')}`, r.code === 0, r.err);
+}
+runLog(['--close', '中止', '[停止] 測試結束'], tmp);
+
 fs.rmSync(tmp, { recursive: true, force: true });
 done();

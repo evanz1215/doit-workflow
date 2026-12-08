@@ -157,8 +157,10 @@ function die(msg) {
 
 function parseArgs(argv) {
   const out = { sets: [], lines: [], new: null, show: false, close: null, help: false, lessons: false, lesson: null, bump: null, hit: false, config: false, tried: [], opinions: [] };
+  const seen = new Set();
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a.startsWith('--')) seen.add(a);
     if (a === '--set') {
       const kv = argv[++i];
       if (!kv || !kv.includes('=')) die('--set 需要 欄位=值');
@@ -274,7 +276,34 @@ function parseArgs(argv) {
       out.lines.push(a);
     }
   }
+  if (!out.help) checkCombo(seen, out);
   return out;
+}
+
+const ACTIONS = ['--prompt', '--snapshot', '--diff-check', '--dirty-ok', '--claim', '--show', '--lessons', '--lesson', '--lesson-bump', '--guide',
+  '--resume-check', '--timing', '--config', '--ref', '--new-plan', '--new-report', '--new'];
+const MODIFIER_OF = {
+  '--step': '--prompt', '--parallel': '--prompt', '--fix': '--prompt', '--files': '--prompt', '--verify': '--prompt', '--tried': '--prompt',
+  '--rereview': '--prompt', '--rerun': '--prompt', '--opinion': '--prompt', '--out': '--prompt', '--stdout': '--prompt',
+  '--note': '--snapshot', '--allow': '--diff-check', '--all': '--timing', '--hit': '--lesson-bump',
+};
+
+// main 依序檢查動作、先中者執行，其餘選項會被悄悄丟掉：混用一律在寫任何東西之前拒絕
+function checkCombo(seen, out) {
+  const acts = ACTIONS.filter((a) => seen.has(a));
+  if (acts.length > 1) die(`${acts.join(' 與 ')} 不能同一次呼叫，請分開成兩次呼叫`);
+  const act = acts[0];
+  if (act) {
+    const extra = [
+      out.sets.length && act !== '--new' && '--set',
+      out.close && '--close',
+      out.lines.length && act !== '--new' && act !== '--config' && '紀錄行',
+    ].filter(Boolean);
+    if (extra.length) die(`${act} 不能與 ${extra.join('、')} 同一次呼叫，請分開成兩次呼叫`);
+  }
+  for (const [m, owner] of Object.entries(MODIFIER_OF)) {
+    if (seen.has(m) && act !== owner) die(`${m} 只能搭 ${owner}${act ? `，不能搭 ${act}` : ''}`);
+  }
 }
 
 const PROMPT_FILE_RE = /^(plan-critic|implementer|verifier|reviewer)-.*\.md$/;
