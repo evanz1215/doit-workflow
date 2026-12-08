@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { PLUGIN, HOOKS, LOG, STATE, check, done, run, runLog, git, denied, allowed, denyMsg, closeDone } = require('./helpers');
+const { PLUGIN, HOOKS, LOG, STATE, check, done, envFor, run, runLog, git, mkRepo, denied, allowed, denyMsg, closeDone } = require('./helpers');
 
 // ---- 建一個暫時的 git repo ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'doit-test-'));
@@ -213,6 +213,34 @@ check('--lesson-bump 其他條目不受影響', /### P-001 測試教訓\n- 預�
 check('--lesson-bump 不存在的編號被拒', runLog(['--lesson-bump', 'project', 'P-099'], tmp).code !== 0);
 check('--lesson-bump 編號格式不合被拒', runLog(['--lesson-bump', 'project', 'abc'], tmp).code !== 0);
 check('--lesson-bump 沒有次數行被拒', runLog(['--lesson-bump', 'project', 'P-002'], tmp).code !== 0);
+
+// 教訓配號：另開 repo 與暫存 HOME，不碰上面的教訓檔與真實的 ~/.doit
+const lrepo = mkRepo('doit-lesson-');
+const lhome = fs.mkdtempSync(path.join(os.tmpdir(), 'doit-home-'));
+const lessonIn = (scope, input) => {
+  const r = spawnSync(process.execPath, [LOG, '--lesson', scope], { cwd: lrepo, encoding: 'utf8', input, env: envFor(null, { HOME: lhome, USERPROFILE: lhome }) });
+  return { code: r.status, out: r.stdout, err: r.stderr };
+};
+const plFile = path.join(lrepo, STATE, 'LESSONS.md');
+const glFile = path.join(lhome, '.doit', 'LESSONS.md');
+lessonIn('project', '### P-001 第一條\n- 預防規則：a\n');
+const plBefore = fs.readFileSync(plFile, 'utf8');
+const dup = lessonIn('project', '### P-001 重複\n');
+check('--lesson 同編號寫第二次被拒、給下一號與 --lesson-bump', dup.code === 1 && /P-002/.test(dup.err) && /--lesson-bump/.test(dup.err), dup.err);
+check('--lesson 重複被拒時檔案不變', fs.readFileSync(plFile, 'utf8') === plBefore);
+const wrongScope = lessonIn('project', '### G-005 範圍錯\n');
+check('--lesson project 寫 G- 編號被拒、指出要用 P-', wrongScope.code === 1 && /P-/.test(wrongScope.err) && /G-005/.test(wrongScope.err), wrongScope.err);
+lessonIn('project', '### P-003 跳號\n');
+const auto1 = lessonIn('project', '### 新的坑\n- 預防規則：b\n');
+check('--lesson 沒編號的標題配到最大號 +1', auto1.code === 0 && /^### P-004 新的坑$/m.test(fs.readFileSync(plFile, 'utf8')) && /P-004/.test(auto1.out), auto1.err + auto1.out);
+const auto2 = lessonIn('project', '### 甲\n- x\n\n### 乙\n- y\n');
+const plText = fs.readFileSync(plFile, 'utf8');
+check('--lesson 一次兩個沒編號的標題連號', auto2.code === 0 && /^### P-005 甲$/m.test(plText) && /^### P-006 乙$/m.test(plText) && /P-005/.test(auto2.out) && /P-006/.test(auto2.out), auto2.err + plText.slice(-120));
+lessonIn('global', '### G-007 既有\n');
+const gAuto = lessonIn('global', '### 全域新坑\n');
+check('--lesson global 沒編號配 G- 號', gAuto.code === 0 && /^### G-008 全域新坑$/m.test(fs.readFileSync(glFile, 'utf8')) && /G-008/.test(gAuto.out), gAuto.err + gAuto.out);
+const gWrong = lessonIn('global', '### P-001 範圍錯\n');
+check('--lesson global 寫 P- 編號被拒、給 G-009', gWrong.code === 1 && /G-009/.test(gWrong.err), gWrong.err);
 
 console.log('\n[5] 紀錄插入位置：在「## 紀錄」小節內、計畫之前，不累積空行');
 fs.appendFileSync(taskPath(), '\n## 計畫 v1\n\n### 做法\n改 a.js\n');

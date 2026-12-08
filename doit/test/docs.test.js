@@ -19,7 +19,13 @@ check('--help 成功且列出用法、plan-critic、verifier、下一步清空�
 const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
 check('--help 完成門檻寫明逐條檢查驗收標準與退回舊規則的條件',
   /驗收標準表的每個編號/.test(help.out) && /解析不到驗收標準表時退回至少一行/.test(help.out), help.out);
-check('plugin.json 版號格式正確（0.2.48）', pkg.version === '0.2.48', pkg.version);
+check('plugin.json 版號格式正確（0.2.49）', pkg.version === '0.2.49', pkg.version);
+check('--help 寫明動作選項不能和 --set／紀錄行併用、要分開成兩次呼叫',
+  /不能和 --set、--close、紀錄行併用/.test(help.out) && /分開成兩次呼叫/.test(help.out), help.out);
+check('--help 寫明結論行可寫 @HEAD、寫入時換成實際短 SHA',
+  /\[審查 reviewer @HEAD\] 結論/.test(help.out) && /結論行可寫 @HEAD[^\n]*換成實際短 SHA/.test(help.out), help.out);
+check('--help 寫明 --lesson 標題不寫編號會自動配號、重複會被拒',
+  /標題不寫編號會自動配號[^\n]*已存在會被拒/.test(help.out), help.out);
 check('--help 寫明新版沒寫驗收標準節時沿用前一版', /該版沒寫這節時沿用前一版/.test(help.out), help.out);
 const approvalText = fs.readFileSync(path.join(PLUGIN, 'skills', 'go', 'references', 'approval.md'), 'utf8');
 check('approval.md 規定新版有改到的小節要整節重寫，並舉只列標準 4 的反例',
@@ -124,6 +130,12 @@ for (const [name, t] of [['implement.md', implText], ['review.md', reviewText]])
     t.includes(PROMPT_AS_IS) && /讀不到[^\n]*加 `--stdout` 重派/.test(t), name);
 }
 check('review.md 仍寫明不要手貼或給任務檔路徑', reviewText.includes('不要手貼或給任務檔路徑'));
+check('review.md 結論行寫 @HEAD 由 log.js 換、舉出會被拒的寫法、不再叫人手填 rev-parse',
+  reviewText.includes('結論行寫 `@HEAD`，由 log.js 換成實際短 SHA') && reviewText.includes('會被拒的寫法') && reviewText.includes('第 2 輪結論')
+  && !reviewText.includes('@<sha>') && !reviewText.includes('git rev-parse --short HEAD'), reviewText);
+const retroText = fs.readFileSync(path.join(skillsDir, 'go', 'references', 'retro.md'), 'utf8');
+check('retro.md 寫明標題不寫編號會自動配號、重複或前綴不符會被拒',
+  retroText.includes('標題不寫編號，log.js 會自動配號') && retroText.includes('重複或前綴不符會被拒') && !retroText.includes('### G-002 <標題>'), retroText);
 check('approval.md 寫明為什麼只有明確同意才算（批准後 hooks 放行改檔）', /只有明確同意才算[^\n]*理由：[^\n]*hooks/.test(approvalText), approvalText);
 const RETRO_RULE = '高風險必做；中／低風險有 `[錯誤]` 才做';
 const goRefs = walkMd(path.join(skillsDir, 'go', 'references'));

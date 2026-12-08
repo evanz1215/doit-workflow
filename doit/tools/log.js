@@ -46,6 +46,11 @@ const HELP = `log.js：doit 任務檔寫入工具
                                                         stdout 只印一行讀檔指示，原樣當 Agent prompt；寫檔失敗則改印完整內容；--stdout 強制印完整內容不寫檔
   node log.js --help                                   這份說明
 
+動作選項（--new、--show、--claim、--timing、--dirty-ok、--lessons、--lesson、--lesson-bump、--new-plan、--new-report、--config、
+--ref、--guide、--snapshot、--diff-check、--resume-check、--prompt）一次只能一個，也不能和 --set、--close、紀錄行併用
+（--new 可帶 --set 與紀錄行、--config 可帶 鍵=值）；混用會在寫入前直接報錯，請分開成兩次呼叫。
+修飾選項只能搭配自己的動作（例如 --step 只搭 --prompt、--hit 只搭 --lesson-bump），搭錯也報錯。
+
 任務狀態放在目前專案目錄（或使用者自建 git worktree 目錄）的 .doit/，彼此獨立不衝突。
 session id 取自環境變數 CLAUDE_CODE_SESSION_ID，取不到時用 nosession（對所有 session 生效）。
 
@@ -55,6 +60,7 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
 教訓檔位置：專案 <repo>/.doit/LESSONS.md；全域 ~/.doit/LESSONS.md（兩者都不在 .claude/ 下，不會被擋）。
 寫教訓請用 --lesson 搭配 heredoc，不要直接 Write 全域檔（在專案目錄外會被權限擋下）。
 同一個坑再犯用 --lesson-bump（例如 --lesson-bump global G-001），不要手改次數或另建重複條目。
+--lesson 的 ### 標題不寫編號會自動配號（專案 P-、全域 G-，檔內最大號 +1）；寫了編號但前綴不符或已存在會被拒。
 
 欄位（--set）：
   狀態      探索中 | 待使用者 | 待批准 | 已批准 | 實作中 | 待審查 | 完成 | 中止
@@ -80,8 +86,9 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
   算不出指紋時不寫入；[證據 …] 後面以「需使用者手動確認」開頭會被拒，改記 [未驗證 標準N]
   [未驗證 標準N] <原因>（還沒驗、要交使用者確認的標準；不附指紋，不算證據）
   [錯誤 來源：agent|使用者|環境 分類：需求|實作|工具|環境|流程] …
-  [審查 reviewer @<sha>] 結論：…        [審查 verifier @<sha>] 結論：…（高風險）
-  [審查 plan-critic @vN] 結論：…（高風險，階段 3）
+  [審查 reviewer @HEAD] 結論：…        [審查 verifier @HEAD] 結論：…（高風險）
+    結論行可寫 @HEAD、分支名或 SHA，寫入時一律換成實際短 SHA；解析不到、- 開頭、結論詞不合（可合併／需修正／通過／未通過）都會被拒
+  [審查 plan-critic @vN] 結論：可送批准|需修改（高風險，階段 3）
   [批准 vN] 「原話」
   [升級] 低→中：原因
   [範圍外] …
@@ -462,12 +469,32 @@ function appendLesson(root, scope) {
   if (!content) die('--lesson 需要從 stdin 讀到教訓內容（用 heredoc）');
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const existing = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
+  const prefix = scope === 'global' ? 'G' : 'P';
+  const used = new Set([...existing.matchAll(new RegExp(`^###\\s+${prefix}-(\\d+)`, 'gm'))].map((m) => Number(m[1])));
+  const nextId = () => `${prefix}-${String(Math.max(0, ...used) + 1).padStart(3, '0')}`;
+  const assigned = [];
+  content = content.split('\n').map((line) => {
+    const h = line.match(/^###\s+(.*)$/);
+    if (!h) return line;
+    const id = h[1].match(/^([A-Za-z]+)-(\d+)(\s|$)/);
+    if (!id) {
+      const newId = nextId();
+      used.add(Number(newId.slice(2)));
+      assigned.push(newId);
+      return `### ${newId} ${h[1].trim()}`;
+    }
+    const tip = `下一個可用編號 ${nextId()}；標題不寫編號會自動配號；同一個坑再犯用 --lesson-bump ${scope} <編號>`;
+    if (id[1] !== prefix) die(`${id[1]}-${id[2]} 的前綴不符：${scope === 'global' ? '全域' : '專案'}範圍要用 ${prefix}-（${tip}）`);
+    if (used.has(Number(id[2]))) die(`${id[1]}-${id[2]} 已經在 ${lib.normalize(target)}（${tip}）`);
+    used.add(Number(id[2]));
+    return line;
+  }).join('\n');
   let out = existing;
   if (!existing.trim()) out = `# ${scope === 'global' ? '全域' : '專案'}教訓\n`;
   if (!out.endsWith('\n')) out += '\n';
   out += '\n' + content + '\n';
   fs.writeFileSync(target, out);
-  process.stdout.write(`已追加到 ${lib.normalize(target)}\n`);
+  process.stdout.write(`已追加到 ${lib.normalize(target)}` + (assigned.length ? `（配到編號：${assigned.join('、')}）` : '') + '\n');
 }
 
 // 設定檔只存 CONFIG_VALUES 列的字串；缺的鍵用預設值補

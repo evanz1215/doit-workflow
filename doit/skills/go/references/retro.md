@@ -23,13 +23,13 @@
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --lesson global <<'EOF'
-### G-002 <標題>
+### <標題>
 - 犯錯次數：1
 ...
 EOF
 ```
 
-專案教訓用 `--lesson project`。同一條教訓已存在時不要重建，也不要手改次數，用 bump：
+`###` 標題不寫編號，log.js 會自動配號（檔內最大號 +1）並印出配到的編號；自己寫的編號重複或前綴不符會被拒。專案教訓用 `--lesson project`。同一條教訓已存在時不要重建，也不要手改次數，用 bump：
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --lesson-bump global G-001        # 犯錯次數 +1
