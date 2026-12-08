@@ -94,6 +94,8 @@ const W = (f, s) => { fs.mkdirSync(path.dirname(path.join(rr, f)), { recursive: 
 for (const f of ['test/a.test.js', 'test/b.test.js', 'test/c.test.js']) W(f, 'test(1);\ntest(2);\n');
 const D_TEXT = 'test(1);\ntest(2);\ntest(3);\ntest(4);\ntest(5);\n';
 W('test/d.test.js', D_TEXT);
+const M_TEXT = 'test(1);\ntest(2);\n';
+W('test/m.test.js', M_TEXT);
 W('src/x.js', 'exports.x = 1;\n');
 git(['add', '-A'], rr);
 git(['commit', '-q', '-m', 'base'], rr);
@@ -116,5 +118,19 @@ reCase('快照時未追蹤的測試檔只在尾端加行 → 否', 'k6', () => f
 // git status 只留改名後路徑，舊路徑的刪除看不到，改名一律要重審
 reCase('git mv 既有測試檔並刪一行 → 是', 'k7', () => { git(['mv', 'test/d.test.js', 'test/e.test.js'], rr); W('test/e.test.js', D_TEXT.replace('test(5);\n', '')); git(['add', 'test/e.test.js'], rr); }, '需要重審: 是（test/e.test.js）');
 reCase('改非測試檔 → 是', 'k8', () => W('src/x.js', 'exports.x = 2;\n'), '需要重審: 是（src/x.js）');
+// 只加行也能弱化測試：插在中段（不在檔尾）一律要重審
+reCase('已 commit 的測試檔在第一個斷言前插一行 return; → 是', 'k9', () => W('test/m.test.js', 'return;\n' + M_TEXT), '需要重審: 是（test/m.test.js）');
+reCase('快照時未追蹤的測試檔中段插一行 → 是', 'k10', () => W('test/u.test.js', 'test(1);\nreturn;\ntest(5);\n'), '需要重審: 是（test/u.test.js）');
+reCase('既有測試檔尾端再加一個測試仍 → 否', 'k11', () => fs.appendFileSync(path.join(rr, 'test/a.test.js'), 'test(4);\n'), NO);
 fs.rmSync(rr, { recursive: true, force: true });
+
+console.log('\n[S3] treeId 對舊版 git rev-parse 的退回判斷');
+const { gitPathFromRevParse } = require('../tools/snapshot.js');
+const root = path.resolve(os.tmpdir(), 'doit-fake-root');
+check('git < 2.31 把 --path-format=absolute 原樣印在第一行 → 當作不支援（null）',
+  gitPathFromRevParse('--path-format=absolute\n.git/index\n', root) === null);
+check('不帶旗標的相對路徑以 root 解析',
+  gitPathFromRevParse('.git/index\n', root) === path.join(root, '.git', 'index'));
+check('絕對路徑原樣採用', gitPathFromRevParse(`${path.join(root, 'x', 'index')}\n`, root) === path.join(root, 'x', 'index'));
+check('rev-parse 失敗（null）或空輸出 → null', gitPathFromRevParse(null, root) === null && gitPathFromRevParse('\n', root) === null);
 done();

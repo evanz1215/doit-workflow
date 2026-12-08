@@ -182,25 +182,37 @@ function diffSince(root, task, labelOpt) {
 
   const gitRefValid = spawnSync('git', ['cat-file', '-e', `${snap.gitRef}^{commit}`], { cwd: taskDir }).status === 0;
   const backupRoot = path.join(dir, `${label}.untracked`);
-  // 只有確定沒有刪除行的測試檔才算純新增；任何拿不準的情況（刪檔、改名、binary、比對基準不在）都要重審
+  // 只有確定「只附加在檔尾」的測試檔才算純新增：中段插 return; 或 .skip 也會弱化測試。
+  // 任何拿不準的情況（刪檔、改名、binary、比對基準不在、解析不到）都要重審
   const pureAdd = (f) => {
     if (!isTestFile(f) || deleted.includes(f)) return false;
     if (added.includes(f)) return true;
     const c = cur.get(f);
     if (c && /[RC]/.test(c.code)) return false;
     const prev = snap.files[f];
+    const diffOpts = ['diff', '--no-color', '--no-ext-diff', '-U0'];
     let r;
-    if (prev && prev.code === '??') {
-      const bPath = path.join(backupRoot, f);
-      if (!fs.existsSync(bPath)) return false;
-      r = spawnSync('git', ['diff', '--no-index', '--numstat', '--', bPath, path.join(taskDir, f)], { cwd: taskDir, encoding: 'utf8' });
-    } else {
-      if (!gitRefValid) return false;
-      r = spawnSync('git', ['diff', '--numstat', snap.gitRef, '--', f], { cwd: taskDir, encoding: 'utf8' });
-    }
+    let oldBuf;
+    try {
+      if (prev && prev.code === '??') {
+        const bPath = path.join(backupRoot, f);
+        if (!fs.existsSync(bPath)) return false;
+        oldBuf = fs.readFileSync(bPath);
+        r = spawnSync('git', [...diffOpts, '--no-index', '--', bPath, path.join(taskDir, f)], { cwd: taskDir, encoding: 'utf8' });
+      } else {
+        if (!gitRefValid) return false;
+        const blob = spawnSync('git', ['cat-file', '-p', `${snap.gitRef}:${f}`], { cwd: taskDir });
+        if (blob.error || blob.status !== 0) return false;
+        oldBuf = blob.stdout;
+        r = spawnSync('git', [...diffOpts, snap.gitRef, '--', f], { cwd: taskDir, encoding: 'utf8' });
+      }
+    } catch { return false; }
     // --no-index 有差異時 exit 1
     if (r.error || (r.status !== 0 && r.status !== 1)) return false;
-    return r.stdout.split('\n').filter(Boolean).every((l) => l.split('\t')[1] === '0');
+    let oldLines = oldBuf.filter((b) => b === 0x0a).length;
+    if (oldBuf.length && oldBuf[oldBuf.length - 1] !== 0x0a) oldLines++;
+    const hunks = [...r.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/gm)];
+    return hunks.length > 0 && hunks.every((h) => h[2] === '0' && Number(h[1]) >= oldLines);
   };
   const reReviewFiles = changed.filter((f) => !pureAdd(f));
   const needReReview = reReviewFiles.length > 0;
@@ -238,14 +250,17 @@ function diffSince(root, task, labelOpt) {
 
 // 目前工作樹內容（不含 .doit、照 .gitignore）的 tree SHA；用暫存 index 算，不動真正的 index 與工作樹。
 // 同內容不論有沒有 commit 都同值；算不出回 null，git 的 stderr 推進 errs
+// git < 2.31 不認得 --path-format 時不會失敗，而是把旗標原樣印在第一行；相對路徑以工作目錄解析
+function gitPathFromRevParse(out, root) {
+  const first = out === null ? '' : out.split('\n')[0].trim();
+  if (!first || first.startsWith('--')) return null;
+  return path.resolve(root, first);
+}
+
 function treeId(root, errs = []) {
-  let idx = gitOut(['rev-parse', '--path-format=absolute', '--git-path', 'index'], root);
-  if (idx === null) {
-    // git < 2.31 沒有 --path-format：相對路徑以工作目錄解析
-    const rel = gitOut(['rev-parse', '--git-path', 'index'], root);
-    if (rel === null) { errs.push('git rev-parse --git-path index 失敗'); return null; }
-    idx = path.resolve(root, rel.trim());
-  } else idx = idx.trim();
+  const idx = gitPathFromRevParse(gitOut(['rev-parse', '--path-format=absolute', '--git-path', 'index'], root), root)
+    || gitPathFromRevParse(gitOut(['rev-parse', '--git-path', 'index'], root), root);
+  if (!idx) { errs.push('git rev-parse --git-path index 失敗'); return null; }
   const tmp = path.join(os.tmpdir(), `doit-index-${process.pid}-${crypto.randomBytes(6).toString('hex')}`);
   try {
     if (fs.existsSync(idx)) fs.copyFileSync(idx, tmp);
@@ -284,5 +299,6 @@ module.exports = {
   createSnapshot,
   diffSince,
   treeId,
+  gitPathFromRevParse,
   checkAllowed,
 };
