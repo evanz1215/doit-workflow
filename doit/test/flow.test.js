@@ -154,7 +154,7 @@ check('[證據 標準1 基準側] 編號後接說明是合法標籤', runLog(['[
 check('[證據 標準2（修改後）] 全形括號說明是合法標籤', runLog(['[證據 標準2（修改後）] 0 個 CS0649'], tmp).code === 0);
 check('[證據 隨便] 仍被拒', runLog(['[證據 隨便] x'], tmp).code !== 0);
 check('[審查 plan-critic @v1] 是合法標籤', runLog(['[審查 plan-critic @v1] 結論：可送批准'], tmp).code === 0);
-check('[審查 verifier @abc1234] 是合法標籤', runLog(['[審查 verifier @abc1234] 結論：通過', '[審查 verifier] [major] 邊界輸入 null 靜默吞錯 → 已修正'], tmp).code === 0);
+check('[審查 verifier @HEAD] 是合法標籤', runLog(['[審查 verifier @HEAD] 結論：通過', '[審查 verifier] [major] 邊界輸入 null 靜默吞錯 → 已修正'], tmp).code === 0);
 check('[審查] 沒有審查者名稱被拒', runLog(['[審查] 結論：可合併'], tmp).code !== 0);
 
 console.log('\n[4f] analyze-log.js 統計審查獨立性');

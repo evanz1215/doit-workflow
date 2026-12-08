@@ -86,12 +86,12 @@ const rev1a = runLog(['--resume-check'], r2, 'A');
 check('時間點 1：兩邊都缺結論 → 建議派 verifier、reviewer',
   rev1a.code === 0 && rev1a.out.includes('時間點 1') && rev1a.out.includes('verifier、reviewer'), rev1a.out);
 
-runLog(['[審查 verifier @abc1234] 結論：通過'], r2, 'A');
+runLog(['[審查 verifier @HEAD] 結論：通過'], r2, 'A');
 const rev1b = runLog(['--resume-check'], r2, 'A');
 check('時間點 1：只缺 reviewer → 建議只派 reviewer',
   rev1b.code === 0 && rev1b.out.includes('時間點 1') && rev1b.out.includes('缺第一輪結論：reviewer'), rev1b.out);
 
-runLog(['[審查 reviewer @abc1234] 結論：需修正', '[審查 reviewer] [blocker] src/a.js:1 漏判空值 → 要修'], r2, 'A');
+runLog(['[審查 reviewer @HEAD] 結論：需修正', '[審查 reviewer] [blocker] src/a.js:1 漏判空值 → 要修'], r2, 'A');
 runLog(['--snapshot', 'r1', '--note', '修 reviewer blocker'], r2, 'A');
 const rev2a = runLog(['--resume-check'], r2, 'A');
 check('時間點 2：有快照但檔案未改 → 判為修正尚未開始（重派不計失敗次數）',
@@ -107,7 +107,7 @@ const rev3a = runLog(['--resume-check'], r2, 'A');
 check('時間點 3（未記重審行）：自動依快照判出需要重審 src/a.js，建議記 [紀錄] 重審並重審',
   rev3a.code === 0 && rev3a.out.includes('時間點 3') && rev3a.out.includes('顯示需要重審（src/a.js）') && rev3a.out.includes('verifier、reviewer'), rev3a.out);
 
-runLog(['[紀錄] 重審：verifier、reviewer', '[審查 reviewer @def5678] 結論：可合併'], r2, 'A');
+runLog(['[紀錄] 重審：verifier、reviewer', '[審查 reviewer @HEAD] 結論：可合併'], r2, 'A');
 const rev3b = runLog(['--resume-check'], r2, 'A');
 check('時間點 3（已記重審且 reviewer 已回）：建議只重派 verifier',
   rev3b.code === 0 && rev3b.out.includes('時間點 3') && rev3b.out.includes('尚缺新結論：verifier') && !rev3b.out.includes('尚缺新結論：verifier、reviewer'), rev3b.out);
@@ -144,7 +144,7 @@ check('低風險（commit=on、沒做 wip）已完成步驟 1 的未 commit 檔�
 
 // 同批分兩次修：第一次改非測試檔、第二次只改測試檔；判斷要看批次快照 r1，不是最新的子快照 r1-p2
 runLog(['--set', '等級=中', '--set', '狀態=待審查', '--set', '下一步=等 reviewer 結果',
-  '[審查 reviewer @abc1234] 結論：需修正', '[審查 reviewer] [major] src/a.js:1 問題一 → 要修', '[審查 reviewer] [major] test/a.test.js:1 問題二 → 要修'], r4, 'A');
+  '[審查 reviewer @HEAD] 結論：需修正', '[審查 reviewer] [major] src/a.js:1 問題一 → 要修', '[審查 reviewer] [major] test/a.test.js:1 問題二 → 要修'], r4, 'A');
 runLog(['--snapshot', 'r1'], r4, 'A');
 runLog(['--snapshot', 'r1-p1'], r4, 'A');
 fs.writeFileSync(path.join(r4, 'src', 'a.js'), 'a fixed\n');
@@ -173,7 +173,7 @@ fs.rmSync(r5, { recursive: true, force: true });
 console.log('\n[R5] --resume-check：只新增測試可不重審（標準 11）');
 const r6 = mkRepo('doit-res6-');
 runLog(['--new', 'add-t', '--set', '等級=中', '--set', '狀態=待審查', '--set', '下一步=等 reviewer 結果',
-  '[審查 reviewer @abc1234] 結論：需修正', '[審查 reviewer] [major] 缺邊界測試 → 要修'], r6, 'A');
+  '[審查 reviewer @HEAD] 結論：需修正', '[審查 reviewer] [major] 缺邊界測試 → 要修'], r6, 'A');
 runLog(['--snapshot', 'r1'], r6, 'A');
 fs.mkdirSync(path.join(r6, 'test'), { recursive: true });
 fs.writeFileSync(path.join(r6, 'test', 'edge.test.js'), 'test(1);\n');
@@ -192,4 +192,15 @@ check('已記 [紀錄] 不重審：只新增測試 → 時間點 3，建議重�
   noRe.code === 0 && noRe.out.includes('時間點 3（已記 [紀錄] 不重審：只新增測試）') &&
   noRe.out.includes('重跑全部驗收標準並重記證據') && !noRe.out.includes('受影響'), noRe.out);
 fs.rmSync(r6, { recursive: true, force: true });
+
+console.log('\n[R6] --resume-check：直接寫進任務檔的舊格式審查行照舊判讀（標準 13）');
+const r7 = mkRepo('doit-res7-');
+runLog(['--new', 'old-sha', '--set', '等級=中', '--set', '狀態=待審查', '--set', '下一步=等 reviewer 結果'], r7, 'A');
+const r7File = tfile('old-sha', r7);
+fs.writeFileSync(r7File, fs.readFileSync(r7File, 'utf8').replace('## 紀錄\n',
+  '## 紀錄\n[2026-12-01 10:00:00] [審查 reviewer @abc1234] 結論：需修正\n[2026-12-01 10:00:01] [審查 reviewer] [blocker] src/a.js:1 漏判空值 → 要修\n'));
+const oldSha = runLog(['--resume-check'], r7, 'A');
+check('直接寫進的假 SHA 需修正結論＋blocker → 照舊報審查時間點 2',
+  oldSha.code === 0 && oldSha.out.includes('審查時間點 2'), oldSha.out + oldSha.err);
+fs.rmSync(r7, { recursive: true, force: true });
 done();

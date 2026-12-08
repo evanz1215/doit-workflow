@@ -67,7 +67,7 @@ const denyMsg = (r) => ((r.json || {}).hookSpecificOutput || {}).permissionDecis
 // 完成門檻：中風險任務另一次呼叫先設計畫版本，--close 完成同一次帶證據與 reviewer 結論；失敗就記成 FAIL
 function closeDone(cwd, session) {
   runLog(['--set', '計畫版本=1'], cwd, session);
-  const r = runLog(['--close', '完成', '[紀錄] 門檻通過', '[證據 標準1] 測試通過', '[審查 reviewer @abc1234] 結論：可合併'], cwd, session);
+  const r = runLog(['--close', '完成', '[紀錄] 門檻通過', '[證據 標準1] 測試通過', '[審查 reviewer @HEAD] 結論：可合併'], cwd, session);
   if (r.code !== 0) check('合格任務 --close 完成', false, r.err);
   return r;
 }

@@ -654,6 +654,44 @@ function checkLine(l) {
   if (!TAG_RE.test(l)) die(`紀錄行格式不符：${l}\n合法標籤見 --help`);
   if (l.startsWith('[證據') && l.includes('@樹:')) die(`[證據] 行不能自己寫 @樹:（指紋由 log.js 依目前工作樹自動附上）：拿掉 @樹: 那段後重寫：${l}`);
   if (/^\[證據[^\]]*\]\s*需使用者手動確認/.test(l)) die(`還沒驗的標準不能記成 [證據]：改記 [未驗證 標準N] <原因>，交使用者確認後再記 [證據 標準N] 使用者確認「原話」…：${l}`);
+  checkReview(l);
+}
+
+const CODE_WORDS = ['可合併', '需修正', '通過', '未通過'];
+const REVIEW_WORDS = { 'plan-critic': ['可送批准', '需修改'], verifier: CODE_WORDS, reviewer: CODE_WORDS };
+const REVIEW_FIX = '正確寫法：[審查 <who> @<ref>] 結論：<結論詞>（who 是 plan-critic／verifier／reviewer；verifier、reviewer 的 ref 寫 @HEAD 或 commit，plan-critic 寫 @v<計畫版本>；輪次等說明接在結論詞後面，例如「結論：可合併（第 2 輪）」）';
+
+// 門檻只認「] 結論：」後的詞：格式寫歪的結論行會被當成沒有結論或讀錯結論
+function checkReview(l) {
+  const m = l.match(/^\[審查 ([^\]@]*?)(?: @([^\]]*))?\](.*)$/);
+  if (!m) return;
+  const [, who, ref, rest] = m;
+  if (ref === undefined) {
+    if (/^\s*(?!\[)[^[]*結論/.test(rest)) die(`審查結論行要帶 @<ref>：${l}\n${REVIEW_FIX}`);
+    return;
+  }
+  const words = REVIEW_WORDS[who];
+  if (!words) die(`審查者只能是 plan-critic、verifier、reviewer，不能是「${who}」：${l}\n${REVIEW_FIX}`);
+  if (!rest.startsWith(' 結論：')) die(`審查結論行的「]」後要緊接「 結論：」：${l}\n${REVIEW_FIX}`);
+  const word = (rest.slice(' 結論：'.length).trimStart().match(/^[^\s（(，,。；;：:]+/) || [''])[0];
+  if (!words.includes(word)) die(`${who} 的結論詞只能是 ${words.join('、')}，不能是「${word}」：${l}\n${REVIEW_FIX}`);
+  if (who === 'plan-critic' && !/^v\d+$/.test(ref)) die(`plan-critic 的 ref 要寫 @v<計畫版本>（例如 @v2），不能是 @${ref}：${l}\n${REVIEW_FIX}`);
+}
+
+// verifier／reviewer 的 @ref 換成實際短 SHA：寫錯或假的 SHA 在寫入時就擋下
+function resolveReviewRefs(root, lines) {
+  return lines.map((l) => {
+    const m = l.match(/^\[審查 (verifier|reviewer) @([^\]]*)\]/);
+    if (!m) return l;
+    const ref = m[2];
+    if (!ref || ref.startsWith('-')) die(`審查結論行的 @${ref} 不是合法的 ref：寫 @HEAD 或 commit SHA：${l}`);
+    let sha;
+    try {
+      sha = execFileSync('git', ['rev-parse', '--verify', '--quiet', '--short', `${ref}^{commit}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    } catch { sha = ''; }
+    if (!sha) die(`審查結論行的 @${ref} 不存在：git 找不到這個 commit，這次的紀錄行都沒有寫入。寫 @HEAD 或實際的 commit SHA：${l}`);
+    return `[審查 ${m[1]} @${sha}]${l.slice(m[0].length)}`;
+  });
 }
 
 const TREE_FIX = '把讀不了的檔加進 .gitignore、關掉占用它的程式後重試；處理不了就 --set 狀態=待使用者 --set "下一步=…" 交使用者決定';
@@ -738,7 +776,7 @@ function main() {
     } catch (e) {
       die(`--new 需要 git repo 且至少有一個 commit：${String(e.stderr || e.message).trim()}`);
     }
-    const newLines = tagEvidence(root, args.lines);
+    const newLines = tagEvidence(root, resolveReviewRefs(root, args.lines));
     ensureExcluded(root);
     fields['分支'] = fields['分支'] || '尚未建立';
     const body = [
@@ -917,7 +955,7 @@ function main() {
       ![lib.STATUS.DONE, lib.STATUS.ABORTED].includes(newStatus)) fields['下一步'] = '';
 
   args.lines.forEach(checkLine);
-  const newLines = tagEvidence(root, args.lines).map(stamp);
+  const newLines = tagEvidence(root, resolveReviewRefs(root, args.lines)).map(stamp);
   for (const [k, v] of args.sets) {
     // 批准不自動留紀錄：階段 4 已要求 agent 手寫 [批准 vN] 「原話」，避免重複兩行
     if (['狀態', '計畫版本', '等級'].includes(k)) newLines.push(stamp(`[紀錄] ${k} → ${v}`));
