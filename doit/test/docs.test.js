@@ -19,7 +19,7 @@ check('--help 成功且列出用法、plan-critic、verifier、下一步清空�
 const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
 check('--help 完成門檻寫明逐條檢查驗收標準與退回舊規則的條件',
   /驗收標準表的每個編號/.test(help.out) && /解析不到驗收標準表時退回至少一行/.test(help.out), help.out);
-check('plugin.json 版號格式正確（0.2.47）', pkg.version === '0.2.47', pkg.version);
+check('plugin.json 版號格式正確（0.2.48）', pkg.version === '0.2.48', pkg.version);
 check('--help 寫明新版沒寫驗收標準節時沿用前一版', /該版沒寫這節時沿用前一版/.test(help.out), help.out);
 const approvalText = fs.readFileSync(path.join(PLUGIN, 'skills', 'go', 'references', 'approval.md'), 'utf8');
 check('approval.md 規定新版有改到的小節要整節重寫，並舉只列標準 4 的反例',
@@ -94,8 +94,29 @@ check('tiering.md 寫明為什麼只有破壞相容才算高（出錯落在 repo
 check('tiering.md 寫明為什麼不確定時取高（兩邊代價不對稱）', /不確定時取較高的那一級[^\n]*理由：[^\n]*不對稱/.test(tieringRules), tieringRules);
 check('review.md 意見分級表後寫明 blocker／major／minor 處理方式的理由',
   /^理由：/m.test(afterGrades) && ['blocker', 'major', 'minor'].every((w) => afterGrades.includes(w)), afterGrades);
-check('review.md 重審條件寫明為什麼只動測試檔不重審、修 blocker／major 動到其他檔要重審',
-  /\*\*重審條件[^\n]*理由：[^\n]*只動測試檔[^\n]*blocker／major/.test(reviewText), reviewText);
+check('review.md 重審條件寫明改或刪既有測試等於改評審、只新增測試才免重審、修 blocker／major 動到其他檔要重審',
+  /\*\*重審條件[^\n]*理由：[^\n]*改或刪既有測試等於改評審，只新增測試才免重審[^\n]*blocker／major/.test(reviewText), reviewText);
+check('review.md 修正路徑第 3 點用「需要重審」輸出與「不重審：只新增測試」並重跑全部驗收標準',
+  reviewText.includes('`需要重審: 是（…）`') && /`需要重審: 否[^\n]*`\[紀錄\] 不重審：只新增測試`[^\n]*重跑全部驗收標準/.test(reviewText), reviewText);
+check('SKILL.md 階段 7 依 --diff-check 的需要重審判定，否則記不重審：只新增測試並重跑全部驗收標準',
+  goSkill.split(/\r?\n/).some((l) => l.includes('**7 審查**') && l.includes('`需要重審: 是`') && l.includes('`[紀錄] 不重審：只新增測試` 重跑全部驗收標準')));
+const refText = (f) => fs.readFileSync(path.join(skillsDir, 'go', 'references', f), 'utf8');
+check('implement.md 寫明證據附指紋、改檔讓全部證據過期、審查修正後重跑全部驗收標準',
+  implLines.join('\n').includes('證據附工作樹指紋，之後改任何檔就全部過期') && implLines.join('\n').includes('整批修完重跑全部驗收標準，重記每條 `[證據 標準N]`'));
+const deliveryText = refText('delivery.md');
+check('delivery.md 門檻要最後改檔後的證據、手動確認例外、驗證產生的檔先忽略，交付 commit 失敗改檔後重跑全部驗收標準',
+  deliveryText.includes('最後改檔後記的 `[證據 標準N]`') && deliveryText.includes('`[未驗證 標準N]`') &&
+  deliveryText.includes('先加進忽略或在記證據前產生') && deliveryText.includes('重跑全部驗收標準並重記證據'), deliveryText);
+check('reporting.md 交付回報驗收標準分已驗證與需你手動確認兩組', refText('reporting.md').includes('驗收標準分**已驗證**與**需你手動確認**兩組'));
+const uiText = refText('ui-verify.md');
+check('ui-verify.md 驗不了記 [未驗證 標準N] 需使用者手動確認，並提醒驗證產生的檔',
+  uiText.includes('記 `[未驗證 標準N] 需使用者手動確認：') && uiText.includes('使用者確認「原話」') && uiText.includes('先加進忽略'), uiText);
+check('plan-format.md 標籤表有 [未驗證 標準N] 一列', refText('plan-format.md').includes('| `[未驗證 標準N] <原因>` |'));
+const statusSkill = fs.readFileSync(path.join(skillsDir, 'status', 'SKILL.md'), 'utf8');
+check('status SKILL.md 讀 [未驗證]，已有證據只算 @樹: 等於目前指紋、以完成門檻結果為準',
+  statusSkill.includes('`[未驗證 標準N]`') && statusSkill.includes('只算 `@樹:` 等於目前工作樹指紋') && statusSkill.includes('以完成門檻結果為準'), statusSkill);
+check('workflow-design.md 重審條件改成只新增測試才免重審',
+  fs.readFileSync(path.join(PLUGIN, '..', 'workflow-design.md'), 'utf8').includes('改或刪既有測試等於改評審'));
 const PROMPT_AS_IS = '把 `--prompt` 印出的內容原樣當 Agent 的 prompt（一般是一行讀檔指示，退回時是完整 prompt）';
 const implText = implLines.join('\n');
 for (const [name, t] of [['implement.md', implText], ['review.md', reviewText]]) {
@@ -157,6 +178,8 @@ const bannedInPlugin = [
   ['先 `doit:verifier` 再 `doit:reviewer`', '殘留舊串行審查說法'],
   ['verifier（實跑）→ reviewer', '殘留舊串行審查說法'],
   ['才呼叫 reviewer', '殘留舊串行審查說法'],
+  ['只動測試', '殘留舊重審條件'],
+  ['重跑受影響步驟驗證並記', '殘留舊證據範圍'],
 ];
 const bannedHits = pluginMds.flatMap((f) => {
   const txt = fs.readFileSync(f, 'utf8');
