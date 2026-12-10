@@ -75,8 +75,8 @@ const explainSkill = fs.readFileSync(path.join(skillsDir, 'explain', 'SKILL.md')
 // 報告格式的每一節是頂層條列，正反例是它底下的縮排子項
 const explainItem = (name) => (explainSkill.split(`\n- **${name}**：`)[1] || '').split(/\n(?=- \*\*|\S)/)[0];
 const hasAll = (text, words) => words.every((w) => text.includes(w));
-check('explain「運作流程」每一步要寫四個要素並附檔案:行，正反例齊全、反例是只有串列',
-  hasAll(explainItem('運作流程'), ['誰觸發', '發生什麼', '讀寫哪些資料', '在哪裡分岔', '`檔案:行`', '反例', '正例', '只有檔案與函式串列']), explainItem('運作流程'));
+check('explain「運作流程」每一步要寫四個要素並附檔案:行，正反例齊全、反例是只有串列，多個入口各寫一段',
+  hasAll(explainItem('運作流程'), ['誰觸發', '發生什麼', '讀寫哪些資料', '在哪裡分岔', '`檔案:行`', '反例', '正例', '只有檔案與函式串列', '多個互不相干的入口時，主要的各寫一段']), explainItem('運作流程'));
 check('explain 功能類型的「誰在用」只寫誰觸發入口，逐跳歸到運作流程，全文不再有「一行一跳」',
   hasAll(explainItem('誰在用'), ['功能類型只寫誰觸發入口', '寫在「運作流程」']) && !explainSkill.includes('一行一跳'), explainItem('誰在用'));
 check('explain「具體走一遍」：典型輸入從入口追到結果、錯誤路徑再追一條、沒有行為寫「無」',
@@ -84,14 +84,23 @@ check('explain「具體走一遍」：典型輸入從入口追到結果、錯誤
 check('explain「可能的追問」：3 題、限主流程沒涵蓋的情況、答不出來回頭查、查不到移到不確定的地方、正反例，做法有自問步驟',
   hasAll(explainItem('可能的追問'), ['3 題', '主流程沒涵蓋', '失敗', '併發', '設定不同', '上限', '`檔案:行`', '回頭查', '移到「不確定的地方」', '反例', '正例'])
   && /^\d+\. \*\*自問追問\*\*/m.test(explainSkill), explainItem('可能的追問'));
+check('explain 做法的自問追問排在落檔之前',
+  explainSkill.indexOf('. **自問追問**') > -1 && explainSkill.indexOf('. **自問追問**') < explainSkill.indexOf('. **落檔**'));
 check('explain 讀者設定改成讀完能說出怎麼運作，舊句不殘留',
   !explainSkill.includes('寫給之後要改這段程式的人看') && hasAll(explainSkill, ['讀完要能說出它怎麼運作', '改它之前要注意什麼']));
 const explainReply = explainSkill.split('\n## 回報格式')[1] || '';
 check('explain 回報格式照貼運作流程、具體走一遍、可能的追問三節，不另寫摘要版，參考資料只留報告檔',
   hasAll(explainReply, ['**運作流程**', '**具體走一遍**', '**可能的追問**', '照貼', '不另寫摘要版', '呼叫者清單、依賴、依據只留在報告檔']), explainReply);
-check('explain 可帶想知道的重點：argument-hint、做法、分析目標都寫到，兩份 README 同步',
-  /^argument-hint:.*想知道的重點/m.test(explainSkill) && hasAll(explainSkill, ['**有帶想知道的重點**', '以那一段為主深入', '沒帶就照常']) && explainItem('分析目標').includes('重點')
-  && [path.join(PLUGIN, 'README.md'), path.join(PLUGIN, '..', 'README.md')].every((f) => /\/doit:explain[^\n]*想知道的重點/.test(fs.readFileSync(f, 'utf8'))));
+check('explain 回報格式：有追問移到不確定的地方時要註明幾題', explainReply.includes('有題目移到「不確定的地方」時註明幾題'), explainReply);
+const explainFocus = (explainSkill.match(/^\d+\. \*\*拆出重點\*\*：.*$/m) || [''])[0];
+check('explain argument-hint 寫明可帶想知道的重點', /^argument-hint:.*想知道的重點/m.test(explainSkill), explainSkill.split('\n').slice(0, 6).join('\n'));
+check('explain 做法「拆出重點」是獨立步驟、排在判斷目標類型之前：先拆開只拿目標判斷，以那一段為主深入，沒帶就照常',
+  hasAll(explainFocus, ['先拆開', '只拿目標去判斷', '記在「分析目標」', '以那一段為主深入', '沒帶就照常'])
+  && explainSkill.indexOf('. **拆出重點**') < explainSkill.indexOf('. **判斷目標類型**'), explainFocus);
+check('explain「分析目標」要記使用者帶的重點', explainItem('分析目標').includes('重點（有帶才寫）'), explainItem('分析目標'));
+for (const f of [path.join(PLUGIN, 'README.md'), path.join(PLUGIN, '..', 'README.md')]) {
+  check(`${path.basename(path.dirname(f))}/README.md 的 /doit:explain 說明提到可帶想知道的重點`, /\/doit:explain[^\n]*想知道的重點/.test(fs.readFileSync(f, 'utf8')));
+}
 const goSkill = fs.readFileSync(path.join(skillsDir, 'go', 'SKILL.md'), 'utf8');
 check('SKILL.md 階段 5：已在非主幹分支時直接另開、不另外問', !goSkill.includes('問是否沿用') && goSkill.includes('直接從目前分支另開、不另外問'));
 check('reporting.md 批准請求列出分支安排',
