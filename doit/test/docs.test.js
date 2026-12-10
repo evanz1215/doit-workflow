@@ -19,7 +19,7 @@ check('--help 成功且列出用法、plan-critic、verifier、下一步清空�
 const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
 check('--help 完成門檻寫明逐條檢查驗收標準與退回舊規則的條件',
   /驗收標準表的每個編號/.test(help.out) && /解析不到驗收標準表時退回至少一行/.test(help.out), help.out);
-check('plugin.json 版號格式正確（0.2.50）', pkg.version === '0.2.50', pkg.version);
+check('plugin.json 版號格式正確（0.2.51）', pkg.version === '0.2.51', pkg.version);
 check('--help 寫明動作選項不能和 --set／紀錄行併用、要分開成兩次呼叫',
   /不能和 --set、--close、紀錄行併用/.test(help.out) && /分開成兩次呼叫/.test(help.out), help.out);
 check('--help 寫明結論行可寫 @HEAD、寫入時換成實際短 SHA',
@@ -84,6 +84,8 @@ check('explain「具體走一遍」：典型輸入從入口追到結果、錯誤
 check('explain「可能的追問」：3 題、限主流程沒涵蓋的情況、答不出來回頭查、查不到移到不確定的地方、正反例，做法有自問步驟',
   hasAll(explainItem('可能的追問'), ['3 題', '主流程沒涵蓋', '失敗', '併發', '設定不同', '上限', '`檔案:行`', '回頭查', '移到「不確定的地方」', '反例', '正例'])
   && /^\d+\. \*\*自問追問\*\*/m.test(explainSkill), explainItem('可能的追問'));
+check('explain 落檔步驟要求 slug 用英文小寫與連字號（中文 slug 會被 log.js 換成一串連字號）',
+  /^\d+\. \*\*落檔\*\*：.*slug 用英文小寫與連字號/m.test(explainSkill));
 check('explain 做法的自問追問排在落檔之前',
   explainSkill.indexOf('. **自問追問**') > -1 && explainSkill.indexOf('. **自問追問**') < explainSkill.indexOf('. **落檔**'));
 check('explain 讀者設定改成讀完能說出怎麼運作，舊句不殘留',

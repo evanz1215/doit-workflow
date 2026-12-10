@@ -36,7 +36,7 @@ disable-model-invocation: true
    - 呼叫者很多或功能跨很多目錄時，用 Explore subagent 平行搜。
 7. **能驗證就驗證**：有既有測試覆蓋目標就跑一次，報告寫跑了什麼、結果如何。
 8. **自問追問**：落檔前先想好「可能的追問」那 3 題，答不出來就回頭查。
-9. **落檔**：`node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --new-report <slug>` 建立骨架。slug 取自目標（例如 `breakpoints-store`）。再用 Edit 填好每一節（格式見下）。
+9. **落檔**：`node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --new-report <slug>` 建立骨架。slug 用英文小寫與連字號，取自目標（例如 `breakpoints-store`）。再用 Edit 填好每一節（格式見下）。
 10. **回報**：依「回報格式」輸出，然後停下。
 
 ## 報告格式
