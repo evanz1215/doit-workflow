@@ -19,7 +19,7 @@ check('--help 成功且列出用法、plan-critic、verifier、下一步清空�
 const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
 check('--help 完成門檻寫明逐條檢查驗收標準與退回舊規則的條件',
   /驗收標準表的每個編號/.test(help.out) && /解析不到驗收標準表時退回至少一行/.test(help.out), help.out);
-check('plugin.json 版號格式正確（0.2.49）', pkg.version === '0.2.49', pkg.version);
+check('plugin.json 版號格式正確（0.2.50）', pkg.version === '0.2.50', pkg.version);
 check('--help 寫明動作選項不能和 --set／紀錄行併用、要分開成兩次呼叫',
   /不能和 --set、--close、紀錄行併用/.test(help.out) && /分開成兩次呼叫/.test(help.out), help.out);
 check('--help 寫明結論行可寫 @HEAD、寫入時換成實際短 SHA',
@@ -86,6 +86,12 @@ check('explain「可能的追問」：3 題、限主流程沒涵蓋的情況、�
   && /^\d+\. \*\*自問追問\*\*/m.test(explainSkill), explainItem('可能的追問'));
 check('explain 讀者設定改成讀完能說出怎麼運作，舊句不殘留',
   !explainSkill.includes('寫給之後要改這段程式的人看') && hasAll(explainSkill, ['讀完要能說出它怎麼運作', '改它之前要注意什麼']));
+const explainReply = explainSkill.split('\n## 回報格式')[1] || '';
+check('explain 回報格式照貼運作流程、具體走一遍、可能的追問三節，不另寫摘要版，參考資料只留報告檔',
+  hasAll(explainReply, ['**運作流程**', '**具體走一遍**', '**可能的追問**', '照貼', '不另寫摘要版', '呼叫者清單、依賴、依據只留在報告檔']), explainReply);
+check('explain 可帶想知道的重點：argument-hint、做法、分析目標都寫到，兩份 README 同步',
+  /^argument-hint:.*想知道的重點/m.test(explainSkill) && hasAll(explainSkill, ['**有帶想知道的重點**', '以那一段為主深入', '沒帶就照常']) && explainItem('分析目標').includes('重點')
+  && [path.join(PLUGIN, 'README.md'), path.join(PLUGIN, '..', 'README.md')].every((f) => /\/doit:explain[^\n]*想知道的重點/.test(fs.readFileSync(f, 'utf8'))));
 const goSkill = fs.readFileSync(path.join(skillsDir, 'go', 'SKILL.md'), 'utf8');
 check('SKILL.md 階段 5：已在非主幹分支時直接另開、不另外問', !goSkill.includes('問是否沿用') && goSkill.includes('直接從目前分支另開、不另外問'));
 check('reporting.md 批准請求列出分支安排',
