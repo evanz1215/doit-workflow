@@ -86,6 +86,8 @@ const nr = runLog(['--new-report', 'Breakpoints Store'], tmp);
 const reportFiles = fs.existsSync(path.join(tmp, STATE, 'reports')) ? fs.readdirSync(path.join(tmp, STATE, 'reports')) : [];
 const reportText = reportFiles.length ? fs.readFileSync(path.join(tmp, STATE, 'reports', reportFiles[0]), 'utf8') : '';
 check('--new-report 建立報告骨架並記基準 SHA', nr.code === 0 && reportFiles.length === 1 && /-breakpoints-store\.md$/.test(reportFiles[0]) && /## 誰在用/.test(reportText) && /## 不確定的地方/.test(reportText) && /- 基準 SHA：[0-9a-f]{7,}/.test(reportText), nr.err);
+check('--new-report 骨架 13 節順序固定，含「具體走一遍」「可能的追問」',
+  (reportText.match(/^## .+$/gm) || []).join('｜') === ['分析目標', '結論', '職責', '對外介面', '誰在用', '運作流程', '具體走一遍', '依賴', '邊界與風險', '測試', '依據', '可能的追問', '不確定的地方'].map((s) => `## ${s}`).join('｜'), reportText);
 check('--new-report 不動指標，報告被 git 排除', fs.readFileSync(POINTER, 'utf8') === activeBefore && git(['status', '--porcelain'], tmp).stdout.trim() === '');
 check('--new-report 重複會失敗、沒給 slug 被拒', runLog(['--new-report', 'Breakpoints Store'], tmp).code !== 0 && runLog(['--new-report'], tmp).code !== 0);
 check('任務檔以「## 紀錄」結尾且有建立行', /## 紀錄\n\[[\d\- :]+\] \[紀錄\] 任務建立\n$/.test(taskText()), JSON.stringify(taskText().slice(-80)));

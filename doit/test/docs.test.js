@@ -71,6 +71,21 @@ for (const sk of skillNames) {
   check(`skills/${sk}/SKILL.md 存在且 name 一致`, new RegExp(`^---\\r?\\n[\\s\\S]*?^name:\\s*${sk}\\s*$`, 'm').test(t));
   if (sk !== 'go') check(`${sk} 只能由使用者觸發（disable-model-invocation: true）`, /^disable-model-invocation:\s*true\s*$/m.test(t));
 }
+const explainSkill = fs.readFileSync(path.join(skillsDir, 'explain', 'SKILL.md'), 'utf8');
+// 報告格式的每一節是頂層條列，正反例是它底下的縮排子項
+const explainItem = (name) => (explainSkill.split(`\n- **${name}**：`)[1] || '').split(/\n(?=- \*\*|\S)/)[0];
+const hasAll = (text, words) => words.every((w) => text.includes(w));
+check('explain「運作流程」每一步要寫四個要素並附檔案:行，正反例齊全、反例是只有串列',
+  hasAll(explainItem('運作流程'), ['誰觸發', '發生什麼', '讀寫哪些資料', '在哪裡分岔', '`檔案:行`', '反例', '正例', '只有檔案與函式串列']), explainItem('運作流程'));
+check('explain 功能類型的「誰在用」只寫誰觸發入口，逐跳歸到運作流程，全文不再有「一行一跳」',
+  hasAll(explainItem('誰在用'), ['功能類型只寫誰觸發入口', '寫在「運作流程」']) && !explainSkill.includes('一行一跳'), explainItem('誰在用'));
+check('explain「具體走一遍」：典型輸入從入口追到結果、錯誤路徑再追一條、沒有行為寫「無」',
+  hasAll(explainItem('具體走一遍'), ['典型輸入', '從入口追到結果', '錯誤路徑再追一條', '寫「無」加原因']), explainItem('具體走一遍'));
+check('explain「可能的追問」：3 題、限主流程沒涵蓋的情況、答不出來回頭查、查不到移到不確定的地方、正反例，做法有自問步驟',
+  hasAll(explainItem('可能的追問'), ['3 題', '主流程沒涵蓋', '失敗', '併發', '設定不同', '上限', '`檔案:行`', '回頭查', '移到「不確定的地方」', '反例', '正例'])
+  && /^\d+\. \*\*自問追問\*\*/m.test(explainSkill), explainItem('可能的追問'));
+check('explain 讀者設定改成讀完能說出怎麼運作，舊句不殘留',
+  !explainSkill.includes('寫給之後要改這段程式的人看') && hasAll(explainSkill, ['讀完要能說出它怎麼運作', '改它之前要注意什麼']));
 const goSkill = fs.readFileSync(path.join(skillsDir, 'go', 'SKILL.md'), 'utf8');
 check('SKILL.md 階段 5：已在非主幹分支時直接另開、不另外問', !goSkill.includes('問是否沿用') && goSkill.includes('直接從目前分支另開、不另外問'));
 check('reporting.md 批准請求列出分支安排',

@@ -545,7 +545,7 @@ function newDoc(root, rawSlug, subdir, kind, title, headLines, sections) {
 }
 
 const PLAN_SECTIONS = ['需求原文', '現況', '做法', '需要你決定', '假設', '任務清單', '範圍外', '風險與未知', '變更紀錄'];
-const REPORT_SECTIONS = ['分析目標', '結論', '職責', '對外介面', '誰在用', '運作流程', '依賴', '邊界與風險', '測試', '依據', '不確定的地方'];
+const REPORT_SECTIONS = ['分析目標', '結論', '職責', '對外介面', '誰在用', '運作流程', '具體走一遍', '依賴', '邊界與風險', '測試', '依據', '可能的追問', '不確定的地方'];
 
 // ---- 耗時：只讀紀錄行的時間戳，不另外記錄 ----
 const WAIT_STATUSES = [lib.STATUS.WAIT_APPROVAL, lib.STATUS.WAIT_USER];
