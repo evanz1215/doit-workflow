@@ -26,6 +26,8 @@ const GUIDE_MAP = {
   reporting: ['reporting'],
   'ui-verify': ['ui-verify'],
   retro: ['retro'],
+  // 參考檔不叫 merge.md：--ref merge 要留給 skills/merge/SKILL.md
+  merge: ['merging'],
 };
 
 function buildContext(root, task, config) {

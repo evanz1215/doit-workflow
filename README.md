@@ -19,12 +19,12 @@ hooks 防的是流程漂移，不是刻意繞過。剩餘限制：
 doit/
   .claude-plugin/plugin.json
   skills/go/SKILL.md              主流程薄路由器（/doit:go，≤ 8.5 KB）
-  skills/go/references/           preflight / reporting / tiering / plan-format / implement / review / delivery / ui-verify / retro
-  skills/ask|explain|plan|qa|retro|init|resume|status|abort/  其他指令
+  skills/go/references/           preflight / reporting / tiering / plan-format / implement / review / delivery / ui-verify / retro / merging
+  skills/ask|explain|plan|merge|qa|retro|init|resume|status|abort/  其他指令
   agents/                         plan-critic / implementer / verifier / reviewer 四個 subagent
   hooks/hooks.json                五個 hook 的註冊
   hooks/guard-edit.js             計畫未批准並進實作中前不得改專案檔；只管擁有任務的 session
-  hooks/guard-commit.js           未完成不得交付 commit / push / merge（含 gh pr merge、bash -c 引號內的 git）；專案外 -C 放行
+  hooks/guard-commit.js           未完成不得交付 commit / push / merge（含 gh pr merge、bash -c 引號內的 git）；專案外 -C 放行；合併任務例外：類型=merge、等級非低、實作中可 git merge --no-commit --no-ff <來源分支>
   hooks/guard-stop.js             離開前必須填「下一步」（改狀態沒帶下一步會被清空）；只看這個 session 自己的任務
   hooks/guard-dirty.js            實作開始前，Bash 指令執行期間不得改專案目錄的檔（PreToolUse 拍快照，PostToolUse／PostToolUseFailure 比對）
   hooks/session-start.js          列出目前專案目錄所有未結束任務
@@ -62,6 +62,7 @@ claude plugin install doit@doit-workflows
 | `/doit:ask <問題>` | 唯讀回答專案相關問題，附來源；不改檔、不建任務 |
 | `/doit:explain <檔案或功能>［，想知道的重點］` | 唯讀分析一個檔案或功能怎麼實作，寫成 `.doit/reports/` 下的報告 |
 | `/doit:plan <需求>` | 把大需求拆成數個任務，寫成 `.doit/plans/` 下的計畫檔；只規劃不實作 |
+| `/doit:merge <來源分支>` | 把來源分支合併進目前分支：預演、分類衝突與靜默風險、報告停下等批准，再解衝突、驗證、審查、合併 commit，交付手動測試清單 |
 | `/doit:qa <QA 回報>` | 診斷 QA 實測回報的問題：定位、重現、根因、修法與驗證方法；只診斷不修改 |
 | `/doit:retro [N\|任務檔]` | 跨任務檢討（預設最近 10 個），同意後才寫教訓檔；給任務檔則補做單一任務檢討 |
 | `/doit:resume` | 接續未完成任務；也用來接手別的 session 留下的任務 |

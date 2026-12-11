@@ -23,6 +23,14 @@ const repo = mkRepo('doit-guide-');
 const listOut = runLog(['--guide'], repo, 'G');
 check('--guide 不給名稱列出可用階段指引', listOut.code === 0 && listOut.out.includes('preflight') && listOut.out.includes('delivery'), listOut.out);
 check('--guide 不存在的階段被拒', runLog(['--guide', 'nope'], repo, 'G').code === 1);
+check('--guide 列表含 merge', /可用階段指引：[^\n]*merge/.test(listOut.out), listOut.out);
+const mergeGuide = runLog(['--guide', 'merge'], repo, 'G');
+check('--guide merge 印出 merging.md 全文', mergeGuide.code === 0 && mergeGuide.out === fs.readFileSync(path.join(refsDir, 'merging.md'), 'utf8'), mergeGuide.out + mergeGuide.err);
+const helpOut = runLog(['--help'], repo).out;
+check('log.js help 的 --guide 說明與類型列舉都含 merge',
+  /--guide \[階段\][^\n]*\|retro\|merge）/.test(helpOut) && /^\s*類型\s+feat \| fix \| refactor \| test \| perf \| docs \| chore \| merge\s*$/m.test(helpOut), helpOut);
+check('plan-format.md 的類型列舉含 merge',
+  fs.readFileSync(path.join(refsDir, 'plan-format.md'), 'utf8').includes('類型: feat | fix | refactor | test | perf | docs | chore | merge'));
 
 // 情境 1：commit=on、pr=off、低風險
 runLog(['--config', 'commit=on', 'pr=off', 'implementer=medium'], repo);

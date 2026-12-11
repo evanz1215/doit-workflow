@@ -2,7 +2,7 @@
 
 把一個開發指令走完：探索 → 釐清 → 計畫落檔 → 使用者批准 → 實作 → 驗證 → 獨立審查 → commit → 檢討。出錯代價決定關卡數量：低風險走輕流程，中風險加計畫批准、每步一個 fresh implementer 實作（可用 `implementer=high` 關掉）、檢查點 commit 與獨立 reviewer，高風險再加送批准前的 plan-critic 計畫審查、實跑的 verifier 與瀏覽器 UI 實測。implementer 用的模型可以用 `implementer_model` 另外指定。
 
-三條硬規則由 hooks 強制，不靠 agent 自覺：計畫未批准並進入實作中前不得改專案檔；完成門檻未過不得做交付 commit、push、merge；離開前必須寫明下一步。hooks 只管擁有任務的 session，沒有任務的 session 不受限。
+三條硬規則由 hooks 強制，不靠 agent 自覺：計畫未批准並進入實作中前不得改專案檔；完成門檻未過不得做交付 commit、push、merge（合併任務例外：批准後可以 `git merge --no-commit --no-ff <來源分支>`）；離開前必須寫明下一步。hooks 只管擁有任務的 session，沒有任務的 session 不受限。
 
 ## 安裝
 
@@ -19,6 +19,7 @@
 /doit:ask <問題>      唯讀回答，不改檔、不建任務
 /doit:explain <目標>［，想知道的重點］  唯讀分析一個檔案或功能怎麼實作，寫成 .doit/reports/ 下的報告
 /doit:plan <需求>     把大需求拆成數個任務，寫成計畫檔；只規劃不實作
+/doit:merge <來源分支>  把來源分支合併進目前分支：預演、分類衝突、報告停下等批准，再解、驗證、審查、合併 commit
 /doit:qa <QA 回報>    診斷 QA 回報的問題：定位、重現、根因、修法與驗證方法；只診斷不修改
 /doit:retro [N|任務檔]  跨任務檢討（預設最近 10 個），提出教訓或流程調整，同意後才寫入
 /doit:resume         接續未完成任務；也用來接手別的 session 留下的任務

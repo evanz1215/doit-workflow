@@ -9,7 +9,7 @@
 
 | 本文寫的 | v0.2 實際 |
 |---|---|
-| 指令 `/doit …` 加子指令 | 獨立指令：`/doit:go`、`/doit:resume`、`/doit:status`、`/doit:abort`、`/doit:init`；另有設計稿沒有的 `/doit:ask`（唯讀回答）、`/doit:explain`（唯讀分析一個檔案或功能，寫成 `.doit/reports/` 下的報告）、`/doit:plan`（把大需求拆成多個任務）與 `/doit:qa`（診斷 QA 回報的問題）；`/doit:retro` 做成跨任務檢討（最近 N 個任務的錯誤、耗時、審查輪數找模式），也可指定單一任務；`new`、`auto` 尚未實作 |
+| 指令 `/doit …` 加子指令 | 獨立指令：`/doit:go`、`/doit:resume`、`/doit:status`、`/doit:abort`、`/doit:init`；另有設計稿沒有的 `/doit:ask`（唯讀回答）、`/doit:explain`（唯讀分析一個檔案或功能，寫成 `.doit/reports/` 下的報告）、`/doit:plan`（把大需求拆成多個任務）、`/doit:merge`（合併任務，走 go 的 10 階段加 `references/merging.md` 的合併規則）與 `/doit:qa`（診斷 QA 回報的問題）；`/doit:retro` 做成跨任務檢討（最近 N 個任務的錯誤、耗時、審查輪數找模式），也可指定單一任務；`new`、`auto` 尚未實作 |
 | 計畫只有單一任務的計畫 | 多了計畫檔（`.doit/plans/`）：一份計畫含多個任務，各自用 `/doit:go` 執行並回寫狀態 |
 | 審查意見 blocker／major 必須修 | blocker 必須修；major 預設要修，不採納要寫理由並列進回報（`review.md`「意見分級怎麼處理」） |
 | 低風險批准可免 | 一律必須批准；免批准要等 v0.3 無人看管模式 |
@@ -299,7 +299,7 @@ base: main
 | `PreToolUse` Edit/Write | 每次改檔前 | 有 ACTIVE 任務且狀態在「已批准」之前 → 擋下（`.doit/` 路徑例外；低風險 auto 例外） |
 | `PreToolUse` Edit/Write | 同上 | 無人看管模式且迭代超過上限 → 擋下並回傳停止訊息 |
 | `PreToolUse` Bash | `git commit` 前 | 狀態不是「完成」且訊息不是 `wip:` 開頭 → 擋下 |
-| `PreToolUse` Bash | `git push` / `git merge` 前 | 任務未完成 → 擋下 |
+| `PreToolUse` Bash | `git push` / `git merge` 前 | 任務未完成 → 擋下（合併任務例外：類型=merge、等級非低、實作中可 `git merge --no-commit --no-ff <來源分支>`；合併進行中不做 wip commit） |
 | `Stop` | agent 要結束回合 | 任務檔「下一步」欄為空或與狀態不符 → 擋下並要求先更新 |
 
 Hooks 是 plugin 內的 Node 腳本，只讀任務檔頂端欄位與工具參數，不呼叫模型。表中的「ACTIVE 任務」在實作現況是「這個 session 自己的任務」，各 hook 的實際行為見第 0 節。

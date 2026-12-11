@@ -19,7 +19,7 @@ check('--help 成功且列出用法、plan-critic、verifier、下一步清空�
 const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
 check('--help 完成門檻寫明逐條檢查驗收標準與退回舊規則的條件',
   /驗收標準表的每個編號/.test(help.out) && /解析不到驗收標準表時退回至少一行/.test(help.out), help.out);
-check('plugin.json 版號格式正確（0.2.51）', pkg.version === '0.2.51', pkg.version);
+check('plugin.json 版號格式正確（0.2.52）', pkg.version === '0.2.52', pkg.version);
 check('--help 寫明動作選項不能和 --set／紀錄行併用、要分開成兩次呼叫',
   /不能和 --set、--close、紀錄行併用/.test(help.out) && /分開成兩次呼叫/.test(help.out), help.out);
 check('--help 寫明結論行可寫 @HEAD、寫入時換成實際短 SHA',
@@ -103,6 +103,31 @@ check('explain「分析目標」要記使用者帶的重點', explainItem('分�
 for (const f of [path.join(PLUGIN, 'README.md'), path.join(PLUGIN, '..', 'README.md')]) {
   check(`${path.basename(path.dirname(f))}/README.md 的 /doit:explain 說明提到可帶想知道的重點`, /\/doit:explain[^\n]*想知道的重點/.test(fs.readFileSync(f, 'utf8')));
 }
+const mergeSkill = fs.readFileSync(path.join(skillsDir, 'merge', 'SKILL.md'), 'utf8');
+check('merge SKILL.md 有 argument-hint、指向 --ref go 與 --guide merge、--new 帶類型=merge 且等級至少中、衝突時以 merging.md 為準',
+  /^argument-hint:\s*\S/m.test(mergeSkill) && hasAll(mergeSkill, ['log.js" --ref go', 'log.js" --guide merge', '`--new` 帶 `--set 類型=merge`',
+    '--new merge-<來源分支 slug> --set 類型=merge', '等級至少中', '與 go 主流程衝突時以 merging.md 為準（分支、wip commit）']), mergeSkill);
+const mergingRef = fs.readFileSync(path.join(skillsDir, 'go', 'references', 'merging.md'), 'utf8');
+const MERGING_SOP = [
+  '偵測 MERGE_HEAD', '`git fetch` 確認來源最新', '預演用 `git merge-tree --write-tree', '自動合併交集檔', '要查被刪或改名的識別字',
+  '對方拆檔搬檔要確認我方功能跟著搬', '「照 develop」指每個衝突區塊', '整檔 `--theirs`／`--ours` 要先說後果，並經使用者同意',
+  '產生檔用產生器重產', '測試失敗對照合併前基準分類', '合併中不做 wip commit', '解完一檔就 `git add`', '沒有 Unmerged paths 才拍快照',
+  '審查看 `git diff AUTO_MERGE`', '交付檢查的計畫外檔案改用 AUTO_MERGE 判', '階段 5 不另開分支', '`--set 分支=<目前分支>',
+  '最低中風險', '合併 commit 訊息寫衝突解法', '`commit=off` 時 MERGE_HEAD 留著，交給使用者', '交付含手動測試清單', '不 push、不 abort、不 reset',
+];
+check('merging.md 鎖住合併 SOP 關鍵句', hasAll(mergingRef, MERGING_SOP), MERGING_SOP.filter((w) => !mergingRef.includes(w)).join(' ｜ '));
+check('merging.md 有 A–E 五類分類表', ['A', 'B', 'C', 'D', 'E'].every((c) => new RegExp(`^\\| ${c} \\| `, 'm').test(mergingRef)));
+check('merging.md 正例反例取自真實任務（isLiveGameDesk、voDesks）',
+  /^正例（真實任務）：[^\n]*isLiveGameDesk/m.test(mergingRef) && /^反例（同一任務）：/m.test(mergingRef) && /反例（真實任務）：[^\n]*voDesks/.test(mergingRef));
+for (const f of [path.join(PLUGIN, 'README.md'), path.join(PLUGIN, '..', 'README.md')]) {
+  check(`${path.basename(path.dirname(f))}/README.md 指令清單列出 /doit:merge`, /^\|? ?`?\/doit:merge <來源分支>/m.test(fs.readFileSync(f, 'utf8')));
+}
+const rootReadme = fs.readFileSync(path.join(PLUGIN, '..', 'README.md'), 'utf8');
+const designDoc = fs.readFileSync(path.join(PLUGIN, '..', 'workflow-design.md'), 'utf8');
+check('README.md guard-commit 說明補上合併任務例外',
+  rootReadme.split(/\r?\n/).some((l) => l.includes('hooks/guard-commit.js') && l.includes('合併任務例外') && l.includes('git merge --no-commit --no-ff')));
+check('workflow-design.md hook 表 git merge 那列補上合併任務例外',
+  designDoc.split(/\r?\n/).some((l) => l.includes('`git push` / `git merge` 前') && l.includes('合併任務例外') && l.includes('git merge --no-commit --no-ff')));
 const goSkill = fs.readFileSync(path.join(skillsDir, 'go', 'SKILL.md'), 'utf8');
 check('SKILL.md 階段 5：已在非主幹分支時直接另開、不另外問', !goSkill.includes('問是否沿用') && goSkill.includes('直接從目前分支另開、不另外問'));
 check('reporting.md 批准請求列出分支安排',
@@ -200,6 +225,10 @@ for (const ref of refNames) {
 }
 const refGo = runLog(['--ref', 'go'], tmp);
 check('--ref go 印出主流程 SKILL.md 全文', refGo.code === 0 && refGo.out === goSkill, refGo.err);
+const refMerge = runLog(['--ref', 'merge'], tmp);
+check('--ref merge 印出 skills/merge/SKILL.md 全文（參考檔叫 merging 不佔名）', refMerge.code === 0 && refMerge.out === mergeSkill, refMerge.err);
+const refMerging = runLog(['--ref', 'merging'], tmp);
+check('--ref merging 印出 references/merging.md 全文', refMerging.code === 0 && refMerging.out === mergingRef, refMerging.err);
 const refBad = runLog(['--ref', '../../README'], tmp);
 check('--ref 拒絕路徑穿越', refBad.code !== 0 && /可用名稱/.test(refBad.err) && !refBad.out);
 const noRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'doit-noref-'));
