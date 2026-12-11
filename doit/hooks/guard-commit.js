@@ -2,13 +2,15 @@
 'use strict';
 // PreToolUse (Bash|PowerShell)
 // 硬規則 2：完成門檻未過，不得做交付 commit；只允許 wip: 前綴的檢查點 commit。
-// 任務未完成時不得 git push / git merge / gh pr merge。
+// 任務未完成時不得 git push / git merge / gh pr merge；例外：類型=merge、等級非低、實作中的任務可 git merge --no-commit --no-ff <分支>。
+// 合併進行中（有 MERGE_HEAD）不做 wip commit。
 // 只管有未結束任務的 session；明確以 -C 指向專案根目錄以外（如 scratchpad 暫存 repo）的 git 指令放行。
 // 判斷 git 子指令時先把 heredoc 內文與引號字串去掉；bash|sh|zsh -c、pwsh|powershell -Command、cmd /c|/k 引號內一併檢查。
 // 任務未結束時另擋廣域還原（reset --hard、整個目錄的 checkout/restore、clean -f、stash），要求逐檔還原。
 
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const lib = require('./lib.js');
 
 const input = lib.readStdinJson();
@@ -115,18 +117,24 @@ function segIsWip(seg) {
   return msg ? /^wip:/i.test(msg[1]) || (msg[1].startsWith('$(') && heredocWip) : heredocWip;
 }
 
+// 合併任務唯一放行的形式：git merge --no-commit --no-ff <一個來源分支>；少 --no-ff 會直接 fast-forward 移動 HEAD
+const isSafeMerge = (c) => c.args.length === 3 && c.args.includes('--no-commit') && c.args.includes('--no-ff') &&
+  c.args.filter((a) => !a.startsWith('-')).length === 1;
+
 function inspect(raw) {
   const bare = lib.stripShellLiterals(raw);
   const calls = gitCalls(raw, bare);
   const commits = calls.filter((c) => c.sub === 'commit');
   const guarded = calls.filter((c) => ['commit', 'push', 'merge'].includes(c.sub));
+  const merges = calls.filter((c) => c.sub === 'merge');
   const ghMerge = hasGhPrMerge(bare);
   const r = {
     commit: commits.length > 0,
     gitDirs: guarded.map((c) => c.dirs),
     ghMerge,
     push: calls.some((c) => c.sub === 'push'),
-    merge: calls.some((c) => c.sub === 'merge') || ghMerge,
+    merge: merges.length > 0 || ghMerge,
+    safeMerge: merges.length > 0 && !ghMerge && merges.every(isSafeMerge),
     wip: commits.every((m, i) => segIsWip(raw.slice(m.index, commits[i + 1] ? commits[i + 1].index : undefined))),
     revertDirs: calls.filter((c) => isWideRevert(c, cwd)).map((c) => c.dirs),
   };
@@ -138,6 +146,8 @@ function inspect(raw) {
     r.ghMerge = r.ghMerge || x.ghMerge;
     r.push = r.push || x.push;
     r.merge = r.merge || x.merge;
+    // 包在 shell -c 裡的 merge 不放行
+    if (x.merge) r.safeMerge = false;
     r.wip = r.wip && x.wip;
   }
   return r;
@@ -163,6 +173,17 @@ if (!found.revertDirs.every(outside)) {
 // 所有受控 git 呼叫都明確以 -C 指向專案根目錄之外（例如 scratchpad 暫存 repo），且沒有 gh pr merge 時放行
 if (!found.ghMerge && found.gitDirs.every(outside)) lib.allow();
 
+// 合併任務（最低中風險，一定有 reviewer）批准後可以開始合併；不產生 commit、不動遠端，結果照樣過驗證、審查與完成門檻
+if (task.fields['類型'] === 'merge' && task.fields['等級'] !== '低' && found.safeMerge && !found.push) {
+  if (found.commit) {
+    lib.denyPreToolUse(`[doit] 合併與 commit 不能一次送出：合併進行中不做 wip commit，會把合併直接收成 wip 訊息的合併 commit。只送 git merge --no-commit --no-ff <來源分支>。`);
+  }
+  if (status !== lib.STATUS.IMPLEMENTING) {
+    lib.denyPreToolUse(`[doit] 合併任務 ${task.name} 狀態為「${status}」，要等計畫批准、狀態為實作中後才可以 git merge --no-commit --no-ff <來源分支>。`);
+  }
+  lib.allow();
+}
+
 if (found.push || found.merge) {
   lib.denyPreToolUse(
     `[doit] 任務 ${task.name} 狀態為「${status}」，尚未完成，不得 git push / merge 或 gh pr merge。完成門檻通過並把狀態改為「完成」後才可以。`
@@ -174,6 +195,9 @@ if (found.wip) {
     lib.denyPreToolUse(lib.isPaused(task)
       ? `[doit] 任務暫停中（狀態「${status}」），不得 commit。使用者回覆後先用 log.js 把狀態設回停下前的狀態（實作中或待審查）並帶下一步。`
       : `[doit] 計畫尚未批准（狀態「${status}」），不得 commit。`);
+  }
+  if (spawnSync('git', ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { cwd: root }).status === 0) {
+    lib.denyPreToolUse(`[doit] 合併進行中（有 MERGE_HEAD），不做 wip commit：它會把合併直接收成 wip 訊息的合併 commit。解完衝突逐檔 git add、驗證、審查，完成門檻通過、狀態「完成」後再做合併 commit。`);
   }
   lib.allow();
 }
