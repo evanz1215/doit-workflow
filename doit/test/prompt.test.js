@@ -233,4 +233,46 @@ const rp = runLog(['--prompt', 'implementer', '--step', '1', '--stdout'], rRepo,
 check('對應標準「1–3」帶出標準 1、2、3，不帶標準 4',
   rp.code === 0 && ['標準甲', '標準乙', '標準丙'].every((s) => rp.out.includes(s)) && !rp.out.includes('標準丁'), rp.out + rp.err);
 fs.rmSync(rRepo, { recursive: true, force: true });
+
+console.log('\n[P4] 合併進行中：reviewer／verifier 加 git diff AUTO_MERGE 與範圍核對說明（標準 11）');
+const mRepo = mkRepo('doit-prompt-merge-');
+runLog(['--new', 'mg', '--set', '類型=merge', '--set', '等級=中', '--set', '下一步=探索'], mRepo, 'P');
+fs.appendFileSync(tfile('mg', mRepo), ['', '## 計畫 v1', '', '### 驗收標準', '| # | 標準 | 怎麼證明 | 對應需求 |', '|---|---|---|---|',
+  '| 1 | 合併完成 | t | x |', '', '### 實作步驟', '| 步 | 做什麼 | 改哪些檔案 | 依賴 | 這一步的驗證 | 對應標準 |', '|---|---|---|---|---|---|',
+  '| 1 | 解衝突 | `README.md` | 無 | t | 1 |', ''].join('\n'));
+runLog(['--set', '計畫版本=1'], mRepo, 'P');
+const mainBr = git(['branch', '--show-current'], mRepo).stdout.trim();
+git(['switch', '-q', '-c', 'dev'], mRepo);
+fs.writeFileSync(path.join(mRepo, 'README.md'), '# dev\n');
+git(['commit', '-qam', 'dev'], mRepo);
+git(['switch', '-q', mainBr], mRepo);
+fs.writeFileSync(path.join(mRepo, 'README.md'), '# main\n');
+git(['commit', '-qam', 'main'], mRepo);
+const noMergeRv = runLog(['--prompt', 'reviewer', '--stdout'], mRepo, 'P');
+const noMergeV = runLog(['--prompt', 'verifier', '--stdout'], mRepo, 'P');
+check('沒有合併時 reviewer／verifier 不含合併段落與 AUTO_MERGE',
+  noMergeRv.code === 0 && noMergeV.code === 0 && ![noMergeRv.out, noMergeV.out].some((t) => t.includes('AUTO_MERGE') || t.includes('## 合併進行中')),
+  noMergeRv.out + noMergeV.out);
+const mr = git(['merge', '--no-commit', '--no-ff', 'dev'], mRepo);
+check('前置：造出衝突合併（MERGE_HEAD 存在）', git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], mRepo).status === 0, mr.stdout + mr.stderr);
+const mRepoNorm = mRepo.replace(/\\/g, '/');
+for (const role of ['reviewer', 'verifier']) {
+  const r = runLog(['--prompt', role, '--stdout'], mRepo, 'P');
+  check(`合併進行中 ${role}：含 git diff AUTO_MERGE 與「範圍核對以此為準」`,
+    r.code === 0 && r.out.includes('## 合併進行中') && r.out.includes(`git -C "${mRepoNorm}" diff AUTO_MERGE`) && r.out.includes('範圍核對以此為準') &&
+    !r.out.includes('AUTO_MERGE 不存在'), r.out + r.err);
+}
+const autoMerge = path.join(mRepo, '.git', 'AUTO_MERGE');
+check('前置：衝突合併有寫出 AUTO_MERGE', fs.existsSync(autoMerge), autoMerge);
+fs.rmSync(autoMerge, { force: true });
+for (const role of ['reviewer', 'verifier']) {
+  const r = runLog(['--prompt', role, '--stdout'], mRepo, 'P');
+  check(`刪掉 AUTO_MERGE 後 ${role}：改提示「AUTO_MERGE 不存在」與 git diff HEAD -- <檔>`,
+    r.code === 0 && r.out.includes('AUTO_MERGE 不存在') && r.out.includes('git diff HEAD -- <檔>') && !r.out.includes('diff AUTO_MERGE'), r.out + r.err);
+}
+git(['merge', '--abort'], mRepo);
+const afterRv = runLog(['--prompt', 'reviewer', '--stdout'], mRepo, 'P');
+const afterV = runLog(['--prompt', 'verifier', '--stdout'], mRepo, 'P');
+check('合併中止後 reviewer／verifier 輸出與合併前一字不差', afterRv.out === noMergeRv.out && afterV.out === noMergeV.out, afterRv.out);
+fs.rmSync(mRepo, { recursive: true, force: true });
 done();

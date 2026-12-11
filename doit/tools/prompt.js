@@ -4,6 +4,7 @@
 
 const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const lib = require('../hooks/lib.js');
 const { parseSections, parseStepsTable, extractCriteriaTable, parseLogEntries } = require('./task-parser.js');
 const snapshot = require('./snapshot.js');
@@ -53,6 +54,21 @@ function resolveReReviewDiff(root, task, snapLabel) {
       untrackedBlock: '無（快照遺失，請另跑 git status --porcelain --untracked-files=all 檢查 ?? 檔案）',
     };
   }
+}
+
+// 合併進行中，起始 SHA 起的 diff 會混入對方分支的全部變更，範圍核對要改看合併後才動的部分
+function mergeBlock(root) {
+  const taskDir = lib.normalize(root);
+  const has = (ref) => spawnSync('git', ['rev-parse', '-q', '--verify', ref], { cwd: root, encoding: 'utf8' }).status === 0;
+  if (!has('MERGE_HEAD')) return [];
+  return [
+    '',
+    '## 合併進行中',
+    '工作目錄有進行中的合併（MERGE_HEAD 存在），上面的 diff 含對方分支帶進來的全部變更。',
+    has('AUTO_MERGE')
+      ? `請自行執行：git -C "${taskDir}" diff AUTO_MERGE  （git 自動合併結果 → 目前工作目錄，只含解衝突與合併後的修改）\n範圍核對以此為準：計畫外檔案只看這份 diff，對方分支帶進來的檔不算範圍外。`
+      : 'AUTO_MERGE 不存在，改看衝突檔的 `git diff HEAD -- <檔>`；範圍核對以這些衝突檔的 diff 為準，對方分支帶進來的檔不算範圍外。',
+  ];
 }
 
 function buildPlanCritic(root, task, parsed, opts) {
@@ -230,6 +246,7 @@ function buildVerifier(root, task, parsed, log, opts) {
     );
   }
 
+  lines.push(...mergeBlock(root));
   lines.push('', '請以繁體中文回覆，依你的輸出格式逐條實跑並給結論。');
   return lines.join('\n') + '\n';
 }
@@ -292,6 +309,7 @@ function buildReviewer(root, task, parsed, log, opts) {
     );
   }
 
+  lines.push(...mergeBlock(root));
   lines.push(
     '',
     '## 專案慣例',

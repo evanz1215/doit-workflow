@@ -48,6 +48,10 @@ function resumeCheck(root, sessionKey, config) {
   lines.push(`任務目錄：${lib.normalize(taskDir)}`);
   lines.push(`設定：commit=${config.commit}、pr=${config.pr}、implementer=${config.implementer}、implementer_model=${config.implementer_model}`);
   lines.push(`下一步欄：${nextField || '（空）'}`);
+  const merging = gitRun(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], taskDir).status === 0;
+  // resume-check 不印專案慣例，合併任務的規則只能靠這行提示
+  if (merging) lines.push('合併進行中（有 MERGE_HEAD）：這是合併任務，先讀 log.js --guide merge，照合併規則接續');
+  else if (task.fields['類型'] === 'merge') lines.push('合併任務（尚未開始合併）：先讀 log.js --guide merge，照合併規則接續');
 
   // 1. Git 分支與起始 SHA 完整性檢查
   const anomalies = [];
@@ -95,7 +99,11 @@ function resumeCheck(root, sessionKey, config) {
       ? '建議動作：先開分支，再同一次 --set 分支=<名> --set 狀態=實作中 --set "下一步=步驟 1：…"'
       : '建議動作：執行 --set 狀態=實作中 --set "下一步=步驟 1：…" 後開始步驟 1');
   } else if (status === lib.STATUS.IMPLEMENTING) {
-    diagnoseImplementing(lines, steps, log, dirtyFiles, nextField, config, tier);
+    // 對方從分岔點以來改過的檔會隨合併出現在工作目錄，不算計畫外
+    const theirFiles = merging
+      ? (gitRun(['diff', '--name-only', 'HEAD...MERGE_HEAD'], taskDir).stdout || '').split(/\r?\n/).filter(Boolean).map(lib.normalize)
+      : null;
+    diagnoseImplementing(lines, steps, log, dirtyFiles, nextField, config, tier, theirFiles);
   } else if (status === lib.STATUS.WAIT_REVIEW) {
     diagnoseReview(lines, root, task, tier, log);
   }
@@ -103,7 +111,7 @@ function resumeCheck(root, sessionKey, config) {
   return { code: 0, text: lines.join('\n') + '\n' };
 }
 
-function diagnoseImplementing(lines, steps, log, dirtyFiles, nextField, config, tier) {
+function diagnoseImplementing(lines, steps, log, dirtyFiles, nextField, config, tier, theirFiles) {
   if (!steps) {
     lines.push(`斷點：實作中（無法解析計畫步驟表，工作目錄有 ${dirtyFiles.length} 個未 commit 檔）`);
     lines.push('建議動作：人工對照任務檔最新計畫與 git status 確認進度');
@@ -125,10 +133,11 @@ function diagnoseImplementing(lines, steps, log, dirtyFiles, nextField, config, 
 
   const allowedFiles = new Set();
   for (const s of activeSteps) s.files.forEach((f) => allowedFiles.add(f));
-  // 低風險可不做 wip 檢查點，已完成步驟的檔案同樣還留在工作目錄
-  if (config.commit === 'off' || tier === '低') {
+  // 低風險可不做 wip 檢查點、合併進行中不能 wip commit，已完成步驟的檔案同樣還留在工作目錄
+  if (config.commit === 'off' || tier === '低' || theirFiles) {
     for (const s of steps) if (doneSet.has(s.step)) s.files.forEach((f) => allowedFiles.add(f));
   }
+  if (theirFiles) theirFiles.forEach((f) => allowedFiles.add(f));
 
   const unexpected = dirtyFiles.filter((f) => !allowedFiles.has(f));
   if (unexpected.length) {

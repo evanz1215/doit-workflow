@@ -8,7 +8,7 @@
 模式: brownfield
 等級: 低 | 中 | 高
 命中條件: <定成這一級的依據：高或中風險條件原文；低風險寫「無」>
-類型: feat | fix | refactor | test | perf | docs | chore
+類型: feat | fix | refactor | test | perf | docs | chore | merge
 計畫版本: 0
 批准: 無 | v1「<使用者原話>」
 分支: 尚未建立 | <類型>/<slug>
@@ -114,4 +114,4 @@ base: main
 
 ## 接續檢查
 
-接續檢查由 `node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --resume-check` 統一執行（含 session 接手、分支、起始 SHA、實作與審查斷點判定），依輸出結果接續。
+接續檢查由 `node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --resume-check` 統一執行（含 session 接手、分支、起始 SHA、實作與審查斷點判定），依輸出接續。

@@ -59,6 +59,8 @@ fs.writeFileSync(path.join(r2, 'src', 'a.js'), 'a\n');
 const midStep1 = runLog(['--resume-check'], r2, 'A');
 check('實作中步驟 1 有清單內未 commit 檔 → 建議從第 2 拍核對繼續',
   midStep1.code === 0 && midStep1.out.includes('步驟 1') && midStep1.out.includes('第 2 拍'), midStep1.out);
+check('一般任務（類型=feat、沒有合併）不印合併提示',
+  !midStep1.out.includes('--guide merge') && !midStep1.out.includes('合併進行中') && !midStep1.out.includes('合併任務'), midStep1.out);
 
 fs.writeFileSync(path.join(r2, 'src', 'stray.js'), 'oops\n');
 const stray = runLog(['--resume-check'], r2, 'A');
@@ -203,4 +205,56 @@ const oldSha = runLog(['--resume-check'], r7, 'A');
 check('直接寫進的假 SHA 需修正結論＋blocker → 照舊報審查時間點 2',
   oldSha.code === 0 && oldSha.out.includes('審查時間點 2'), oldSha.out + oldSha.err);
 fs.rmSync(r7, { recursive: true, force: true });
+
+console.log('\n[R7] --resume-check：合併任務與合併進行中（標準 12）');
+const r8 = mkRepo('doit-res8-');
+runLog(['--config', 'commit=on'], r8);
+const mainBr = git(['branch', '--show-current'], r8).stdout.trim();
+runLog(['--new', 'merge-t', '--set', '類型=merge', '--set', '等級=中', '--set', '下一步=寫計畫'], r8, 'A');
+fs.appendFileSync(tfile('merge-t', r8), [
+  '',
+  '## 計畫 v1',
+  '',
+  '### 驗收標準',
+  '| # | 標準 | 怎麼證明 | 對應需求 |',
+  '|---|---|---|---|',
+  '| 1 | 合併完成 | node test/a.test.js | a |',
+  '',
+  '### 實作步驟',
+  '| 步 | 做什麼 | 改哪些檔案 | 依賴 | 這一步的驗證 | 對應標準 |',
+  '|---|---|---|---|---|---|',
+  '| 1 | 改 a | `src/a.js` | 無 | node test/a.test.js | 1 |',
+  '| 2 | 改 b | `src/b.js` | 步驟 1 | node test/a.test.js | 1 |',
+  '',
+].join('\n'));
+runLog(['--set', '計畫版本=1', '--set', `分支=${mainBr}`, '--set', '狀態=實作中', '--set', '下一步=步驟 1：改 a'], r8, 'A');
+const notStarted = runLog(['--resume-check'], r8, 'A');
+check('類型=merge 但還沒開始合併 → 印出先讀 log.js --guide merge，不說合併進行中',
+  notStarted.code === 0 && notStarted.out.includes('先讀 log.js --guide merge') && !notStarted.out.includes('合併進行中'), notStarted.out);
+
+// 對方分支改 README.md（造衝突）並新增 lib/their.js；本分支也改 README.md
+git(['switch', '-q', '-c', 'dev'], r8);
+fs.mkdirSync(path.join(r8, 'lib'), { recursive: true });
+fs.writeFileSync(path.join(r8, 'lib', 'their.js'), 'their\n');
+fs.writeFileSync(path.join(r8, 'README.md'), '# dev\n');
+git(['add', '-A'], r8);
+git(['commit', '-qm', 'dev'], r8);
+git(['switch', '-q', mainBr], r8);
+fs.writeFileSync(path.join(r8, 'README.md'), '# main\n');
+git(['commit', '-qam', 'main'], r8);
+fs.mkdirSync(path.join(r8, 'src'), { recursive: true });
+fs.writeFileSync(path.join(r8, 'src', 'a.js'), 'a\n');
+runLog(['--set', '下一步=步驟 2：改 b', '[完成] 步驟 1：改 a'], r8, 'A');
+git(['merge', '--no-commit', '--no-ff', 'dev'], r8);
+check('前置：造出衝突合併（MERGE_HEAD 存在、README.md 未解）',
+  git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], r8).status === 0 && /^UU README\.md/m.test(git(['status', '--porcelain'], r8).stdout), git(['status', '--porcelain'], r8).stdout);
+const merging = runLog(['--resume-check'], r8, 'A');
+check('合併進行中：對方改過的檔（README.md、lib/their.js）與已完成步驟 1 的 src/a.js 不算異常，指向步驟 2，並提示合併進行中與先讀 --guide merge',
+  merging.code === 0 && !merging.out.includes('異常差異') && merging.out.includes('斷點：步驟 2') &&
+  merging.out.includes('合併進行中') && merging.out.includes('先讀 log.js --guide merge'), merging.out);
+fs.writeFileSync(path.join(r8, 'src', 'stray.js'), 'oops\n');
+const mergeStray = runLog(['--resume-check'], r8, 'A');
+check('合併進行中：計畫外且對方沒改過的 src/stray.js 仍報異常，且只列它',
+  mergeStray.code === 0 && mergeStray.out.includes('異常差異：發現計畫外未 commit 檔案：src/stray.js\n'), mergeStray.out);
+fs.rmSync(r8, { recursive: true, force: true });
 done();

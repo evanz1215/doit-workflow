@@ -35,7 +35,7 @@ const HELP = `log.js：doit 任務檔寫入工具
   node log.js --config                                 印出目前設定（沒有設定檔時是預設值）
   node log.js --config <鍵>=<值> ...                    修改設定，寫進 .doit/config.json（鍵與值見下方「設定」）
   node log.js --ref [名稱]                              印出 plugin 內的參考檔或 skill 全文（Read 被權限擋下時用）；不給名稱就列出可用名稱
-  node log.js --guide [階段]                            依目前設定與任務等級裁剪並印出該階段指引（preflight|plan|implement|review|delivery|reporting|ui-verify|retro）
+  node log.js --guide [階段]                            依目前設定與任務等級裁剪並印出該階段指引（preflight|plan|implement|review|delivery|reporting|ui-verify|retro|merge）
   node log.js --snapshot [標籤] [--note "<說明>"]       審查修正前拍檔案雜湊快照（存在 .doit/rev-snapshots/）並寫一行紀錄；不給標籤自動編號 r1、r2…
   node log.js --diff-check [標籤] [--allow <檔1,檔2>]   比對目前工作目錄與指定快照（預設最新）的精確差異（含未追蹤檔）；帶 --allow 有範圍外檔案時 exit 1；--allow（可重複）各次清單合併
   node log.js --resume-check                            唯讀診斷中斷接續狀態（session、分支、實作／審查斷點與建議動作）
@@ -67,7 +67,7 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
   模式      brownfield | greenfield
   等級      低 | 中 | 高
   命中條件  定成這一級的依據（高或中風險條件原文）；低風險寫「無」
-  類型      feat | fix | refactor | test | perf | docs | chore
+  類型      feat | fix | refactor | test | perf | docs | chore | merge
   計畫版本  整數
   批准      無 | v1「使用者原話」
   分支      <分支名>（預設「尚未建立」，批准後開分支時更新）
