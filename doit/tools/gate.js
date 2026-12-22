@@ -6,6 +6,35 @@ const TIER_RANK = { '低': 0, '中': 1, '高': 2 };
 const FIX_BACK = '補記後重跑，或 --set 狀態=待審查 --set "下一步=…" 回階段 7 補做';
 const FIX_USER = 'agent 補不了，--set 狀態=待使用者 --set "下一步=…" 交使用者決定';
 
+const DISPATCH_RE = /^\[紀錄\] 派工 (verifier|reviewer) @樹:([0-9a-f]{12})$/;
+const NO_REREVIEW_RE = /^\[紀錄\] 不重審：只新增測試/;
+
+// 這位審查者的派工狀態：legacy（整個任務沒有派工行，照舊規則）、missing（別人有、他沒有）、
+// waiting（最後派工之後沒有結論）、stale（派工後又改了檔）、ok
+function dispatchState(lines, who, currentTree) {
+  const all = lines.map((l) => l.match(DISPATCH_RE));
+  if (!all.some(Boolean)) return 'legacy';
+  const disp = all.findLastIndex((m) => m && m[1] === who);
+  if (disp === -1) return 'missing';
+  const concRe = new RegExp(`^\\[審查 ${who} @[^\\]]+\\].*?結論：`);
+  const conc = lines.findLastIndex((l) => concRe.test(l));
+  if (conc < disp) return 'waiting';
+  if (all[disp][2] === currentTree) return 'ok';
+  const covered = lines.slice(conc + 1).some((l) => NO_REREVIEW_RE.test(l) && (l.match(TREE_RE) || [])[1] === currentTree);
+  return covered ? 'ok' : 'stale';
+}
+
+function dispatchProblems(lines, who, currentTree) {
+  const redo = `--set 狀態=待審查 --set "下一步=…" 後重新 log.js --prompt ${who} 派工，補新的結論行`;
+  switch (dispatchState(lines, who, currentTree)) {
+    case 'missing': return [`缺 ${who} 的派工紀錄（別的審查者有 [紀錄] 派工 行，${who} 沒有；兩個 --prompt 要依序跑，不能平行）；${redo}`];
+    case 'waiting': return [`${who} 最後一次派工之後還沒有結論；等它回來記結論行，沒回來就${redo}`];
+    // 算不出指紋時已另外報錯，不重複報
+    case 'stale': return currentTree ? [`${who} 派工後又改了檔，審查結論不涵蓋目前內容；${redo}（只有 --diff-check 判定只新增測試時，才能改記 [紀錄] 不重審：只新增測試）`] : [];
+    default: return [];
+  }
+}
+
 function reviewProblems(lines, who) {
   const concRe = new RegExp(`^\\[審查 ${who} @[^\\]]+\\].*?結論：(.*)$`);
   let last = -1, verdict = '';
@@ -22,7 +51,6 @@ function reviewProblems(lines, who) {
   const opRe = new RegExp(`^\\[審查 ${who}\\] \\[(blocker|major)\\] (.*)$`);
   const fixRe = new RegExp(`^\\[紀錄\\] 已修正 ${who} (blocker|major)：`);
   const reReviewRe = /^\[紀錄\] 重審：(.+)$/;
-  const noReReviewRe = /^\[紀錄\] 不重審：只新增測試/;
 
   for (const l of lines.slice(last + 1)) {
     const rr = l.match(reReviewRe);
@@ -31,7 +59,7 @@ function reviewProblems(lines, who) {
       if (targets.includes(who)) reReviewPending = true;
       continue;
     }
-    if (noReReviewRe.test(l)) { noReReview = true; continue; }
+    if (NO_REREVIEW_RE.test(l)) { noReReview = true; continue; }
     const f = l.match(fixRe);
     if (f) { fixes[f[1]]++; continue; }
     const m = l.match(opRe);
@@ -119,8 +147,13 @@ function gateProblems(fields, body, tierChanged, criteriaNums = [], currentTree 
     if (m && TIER_RANK[m[1]] !== undefined) tier = Math.max(tier, TIER_RANK[m[1]]);
   }
   const who = tier === 2 ? ['verifier', 'reviewer'] : tier === 1 ? ['reviewer'] : [];
-  for (const w of who) out.push(...reviewProblems(lines, w));
+  for (const w of who) {
+    const rp = reviewProblems(lines, w);
+    out.push(...rp);
+    // 連結論行都沒有時，上面那條已說明要補做審查
+    if (!rp.some((p) => p.startsWith(`缺 ${w} 的審查結論行`))) out.push(...dispatchProblems(lines, w, currentTree));
+  }
   return out;
 }
 
-module.exports = { STAMP_RE, TIER_RANK, gateProblems, reviewProblems };
+module.exports = { STAMP_RE, TIER_RANK, gateProblems, reviewProblems, evidenceNums, dispatchState, DISPATCH_RE };

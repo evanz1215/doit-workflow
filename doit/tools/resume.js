@@ -5,7 +5,8 @@
 const { spawnSync } = require('child_process');
 const lib = require('../hooks/lib.js');
 const { parseSections, parseStepsTable, parseLogEntries } = require('./task-parser.js');
-const { gitStatusList, listSnapshots, diffSince } = require('./snapshot.js');
+const { gitStatusList, listSnapshots, diffSince, treeId } = require('./snapshot.js');
+const { DISPATCH_RE, dispatchState, evidenceNums } = require('./gate.js');
 
 function gitRun(args, cwd) {
   return spawnSync('git', args, { cwd, encoding: 'utf8' });
@@ -197,9 +198,25 @@ function diagnoseReview(lines, root, task, tier, log) {
   const batchSnapFor = (whos) => {
     const after = Math.max(...whos.map((w) => log.reviews[w].lastIdx));
     const hit = log.snapshots.find((s) => s.idx > after);
-    return hit ? hit.label : (snaps.length ? snaps[snaps.length - 1].label : '');
+    return hit ? hit.label : '';
   };
-  const latestSnap = batchSnapFor(required);
+  const batchSnap = batchSnapFor(required);
+  const latestSnap = batchSnap || (snaps.length ? snaps[snaps.length - 1].label : '');
+
+  const texts = log.entries.map((e) => e.text);
+  const tree = (treeId(root) || '').slice(0, 12);
+  const states = new Map(required.map((w) => [w, dispatchState(texts, w, tree)]));
+  // 算不出指紋時不猜有沒有改檔，完成門檻會擋
+  const stale = required.filter((w) => states.get(w) === 'missing' || (tree && states.get(w) === 'stale'));
+  // 最後派工之後的驗證失敗；失敗後已重記該標準證據的不算
+  const lastDispatch = texts.findLastIndex((t) => DISPATCH_RE.test(t));
+  const failed = texts.flatMap((t, i) => {
+    const m = i > lastDispatch && t.match(/^\[紀錄\] 最後驗證失敗：(.+)$/);
+    if (!m) return [];
+    const nums = ((m[1].match(/^標準\s*(\d+(?:\s*[、,，]\s*\d+)*)/) || [])[1] || '').split(/[、,，]/).filter(Boolean).map(Number);
+    const got = evidenceNums(texts.slice(i + 1));
+    return nums.length && nums.every((n) => got.has(n)) ? [] : [m[1]];
+  });
 
   if (unfixed.length) {
     let snapHint = '（無快照檔）';
@@ -215,42 +232,56 @@ function diagnoseReview(lines, root, task, tier, log) {
     }
     lines.push(`斷點：審查時間點 2（尚缺修正紀錄：${unfixed.join('、')}）；${snapHint}`);
     lines.push('建議動作：對缺修正紀錄的意見做核對（重現指令＋驗證＋log.js --diff-check），通過即記 [紀錄] 已修正，不過則重派修正');
+    if (failed.length) lines.push(`另有最後驗證失敗：${failed.join('；')} → 併入同一批修正`);
     return;
   }
 
   // 時間點 3：所有意見皆已有修正行（或無待修意見）
-  const needReReview = required.filter((w) => log.reviews[w].reReviewDeclared);
+  const needReReview = required.filter((w) => log.reviews[w].reReviewDeclared || states.get(w) === 'waiting');
   if (needReReview.length) {
-    lines.push(`斷點：審查時間點 3（已記 [紀錄] 重審，尚缺新結論：${needReReview.join('、')}）`);
-    lines.push(`建議動作：只重派尚未回來的審查者（${needReReview.join('、')}），用 log.js --prompt <role> --rereview ${batchSnapFor(needReReview) || '<快照>'}`);
+    lines.push(`斷點：審查時間點 3（已宣告重審或已重新派工，尚缺新結論：${needReReview.join('、')}）`);
+    const snap = batchSnapFor(needReReview);
+    lines.push(`建議動作：只重派尚未回來的審查者（${needReReview.join('、')}），用 log.js --prompt <role>${snap ? ` --rereview ${snap}` : '（這一輪沒有快照可比，審全部變更）'}`);
     return;
   }
 
   const anyNoReReview = required.some((w) => log.reviews[w].noReReview);
-  if (anyNoReReview) {
+  if (anyNoReReview && !stale.length) {
     lines.push('斷點：審查時間點 3（已記 [紀錄] 不重審：只新增測試）');
     lines.push('建議動作：重跑全部驗收標準並重記證據（[證據 標準N]），再進階段 8 完成門檻');
     return;
   }
 
   const anyFixed = required.some((w) => log.reviews[w].fixes.blocker + log.reviews[w].fixes.major > 0);
-  if (anyFixed) {
-    let decision = '保守視為需要重審，建議記 [紀錄] 重審並重審';
-    if (latestSnap) {
+  if (anyFixed || stale.length) {
+    const targets = (anyFixed ? required : stale).join('、');
+    // 沒有這一輪的快照，或改動都在快照之前：沒有基準能只看修正，審全部變更
+    let decision = `沒有可比的快照 → 記 [紀錄] 重審：${targets}，重新 log.js --prompt <role> 派工，審全部變更`;
+    if (batchSnap) {
       try {
-        const d = diffSince(root, task, latestSnap);
-        decision = d.needReReview
-          ? `快照 ${latestSnap} 顯示需要重審（${d.reReviewFiles.join('、')}）→ 記 [紀錄] 重審：${required.join('、')} 並派重審`
-          : `快照 ${latestSnap} 顯示只新增測試（${d.changed.join('、') || '無'}）→ 記 [紀錄] 不重審：只新增測試，重跑全部驗收標準並重記證據後進階段 8`;
-      } catch { /* 沿用保守建議 */ }
+        const d = diffSince(root, task, batchSnap);
+        if (d.needReReview) {
+          decision = `快照 ${batchSnap} 顯示需要重審（${d.reReviewFiles.join('、')}）→ 確認修正已做完、跑 log.js --diff-check ${batchSnap} 後，記 [紀錄] 重審：${targets} 並用 log.js --prompt <role> --rereview ${batchSnap} 派重審`;
+        } else if (d.changed.length || !stale.length) {
+          decision = `快照 ${batchSnap} 顯示只新增測試（${d.changed.join('、') || '無'}）→ 記 [紀錄] 不重審：只新增測試，重跑全部驗收標準並重記證據後進階段 8`;
+        }
+      } catch { /* 沿用全量重審 */ }
     }
-    lines.push(`斷點：審查時間點 3（意見已修完，尚未記錄重審或不重審）`);
+    lines.push(anyFixed
+      ? '斷點：審查時間點 3（意見已修完，尚未記錄重審或不重審）'
+      : `斷點：審查時間點 3（${stale.join('、')} 派工後又改了檔或沒有派工紀錄，現有結論不涵蓋目前內容）`);
     lines.push(`建議動作：${decision}`);
     return;
   }
 
+  if (failed.length) {
+    lines.push(`斷點：審查已通過但最後驗證失敗、還沒改檔（${failed.join('；')}）`);
+    lines.push(`建議動作：重跑失敗的標準；仍失敗就${batchSnap ? `用已拍的快照 ${batchSnap}` : '先拍快照（log.js --snapshot）再'}修正，修完照 --diff-check 判定要不要重審`);
+    return;
+  }
+
   lines.push('斷點：所有審查皆已通過且無待修意見');
-  lines.push('建議動作：直接進入階段 8 檢查完成門檻並交付');
+  lines.push('建議動作：先補齊缺的或過期的 [證據 標準N]（重跑該標準的驗證後重記），再進階段 8 檢查完成門檻並交付');
 }
 
 module.exports = { resumeCheck };

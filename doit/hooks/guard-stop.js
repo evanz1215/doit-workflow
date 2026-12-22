@@ -23,9 +23,9 @@ const mine = key !== lib.NO_SESSION && !!own && own.name === task.name;
 
 // 共用任務只擋「這個 session 有動過任務」的情況。一個純問答 session（沒跑過 log.js、沒載入 doit skill）
 // 不該被要求替別的 session 填下一步，它也沒有依據可填。
-// 判斷方式：對話紀錄的工具指令（"command" 欄位）跑過會寫任務的 log.js（--new、--set、--close 或紀錄行）。
+// 判斷方式：對話紀錄的工具指令（"command" 欄位）跑過會寫任務的 log.js（--new、--set、--close、紀錄行，或會記派工行的 --prompt verifier／reviewer）。
 // 唯讀指令（--lessons、--show 等）與文字裡提到的 log.js 不算。讀不到紀錄就維持嚴格。
-const WRITES_TASK = /(^|\s)--(new|set|close|snapshot|dirty-ok)(?=[\s=]|$)|\s["']\[/;
+const WRITES_TASK = /(^|\s)--(new|set|close|snapshot|dirty-ok)(?=[\s=]|$)|\s--prompt\s+["']?(verifier|reviewer)\b|\s["']\[/;
 function sessionTouchedTask() {
   const tp = input.transcript_path;
   if (!tp) return true;

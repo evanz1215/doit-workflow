@@ -43,7 +43,8 @@ const HELP = `log.js：doit 任務檔寫入工具
                                                         選項：--step N、--parallel "2,3"、--fix "<意見>"（可重複）、--files "<檔>"、--verify "<指令>"、--tried "<嘗試>"（可重複）、
                                                         --rereview <快照或改過的節>、--rerun "<重跑項>"、--opinion "<上一輪意見>"（可重複）、--out <檔案>、--stdout；
                                                         預設寫到 .doit/prompts/<角色>[-step-N|-fix]-<時間戳>-<pid>-<流水號>.md（順手刪超過 7 天的舊檔），
-                                                        stdout 只印一行讀檔指示，原樣當 Agent prompt；寫檔失敗則改印完整內容；--stdout 強制印完整內容不寫檔
+                                                        stdout 只印一行讀檔指示，原樣當 Agent prompt；寫檔失敗則改印完整內容；--stdout 強制印完整內容不寫檔；
+                                                        verifier、reviewer 會多記一行 [紀錄] 派工 <who> @樹:<指紋>（完成門檻用），兩個要依序跑，不可平行
   node log.js --help                                   這份說明
 
 動作選項（--new、--show、--claim、--timing、--dirty-ok、--lessons、--lesson、--lesson-bump、--new-plan、--new-report、--config、
@@ -84,6 +85,7 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
   [證據 基準] …（基準檢查無新失敗）
   [證據 …] 行寫入時結尾自動加 @樹:<12 碼>（目前工作樹內容的指紋，不含 .doit、照 .gitignore）；自己寫 @樹: 會被拒；
   算不出指紋時不寫入；[證據 …] 後面以「需使用者手動確認」開頭會被拒，改記 [未驗證 標準N]
+  [紀錄] 派工 <who> @樹:…（--prompt verifier|reviewer 自動寫）與 [紀錄] 不重審：只新增測試（寫入時自動附 @樹:）也不能自己寫 @樹:
   [未驗證 標準N] <原因>（還沒驗、要交使用者確認的標準；不附指紋，不算證據）
   [錯誤 來源：agent|使用者|環境 分類：需求|實作|工具|環境|流程] …
   [審查 reviewer @HEAD] 結論：…        [審查 verifier @HEAD] 結論：…（高風險）
@@ -111,6 +113,9 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
     其餘交使用者確認後記 [證據 標準N] 使用者確認「原話」…
   - 等級取「等級」欄與紀錄裡所有「[紀錄] 等級 → X」中最高的（缺欄當中）；同一次呼叫改等級又設完成會被拒
   - 中風險要 reviewer、高風險要 verifier 與 reviewer 的結論行 [審查 <who> @<sha>] 結論：…；低風險不查審查
+  - 有任何派工行時，每個必要審查者都要有派工行、最後一次派工之後要有結論，而且那次派工的 @樹: 等於目前工作樹；
+    派工後又改了檔就要重新 --prompt 派工取得新結論，只有結論之後的 [紀錄] 不重審：只新增測試（@樹: 等於目前工作樹）可以代替；
+    完全沒有派工行的舊任務不查這條
   - 最後一輪結論行之後的 [審查 <who>] [blocker|major] 意見：寫「→ 已修正」或（只限 major）「→ 不採納：<理由>」算已處理；
     其餘每條修完各記一行 [紀錄] 已修正 <who> <blocker|major>：<意見摘要> → <怎麼改>；blocker 不能不採納
   - 結論不是「可合併」「通過」時，該輪至少要有一條已處理的 blocker／major
@@ -680,6 +685,7 @@ function checkLine(l) {
   if (/[\r\n]/.test(l)) die('紀錄行不能含換行：一行紀錄只能是一行，多行請拆成多個參數');
   if (!TAG_RE.test(l)) die(`紀錄行格式不符：${l}\n合法標籤見 --help`);
   if (l.startsWith('[證據') && l.includes('@樹:')) die(`[證據] 行不能自己寫 @樹:（指紋由 log.js 依目前工作樹自動附上）：拿掉 @樹: 那段後重寫：${l}`);
+  if (/^\[紀錄\]\s*(派工 (verifier|reviewer)|不重審：只新增測試)/.test(l) && l.includes('@樹:')) die(`派工行與不重審行不能自己寫 @樹:（派工行由 log.js --prompt 自動記，不重審行的指紋由 log.js 自動附上）：${l}`);
   if (/^\[證據[^\]]*\]\s*需使用者手動確認/.test(l)) die(`還沒驗的標準不能記成 [證據]：改記 [未驗證 標準N] <原因>，交使用者確認後再記 [證據 標準N] 使用者確認「原話」…：${l}`);
   checkReview(l);
 }
@@ -733,12 +739,18 @@ function currentTree(root) {
   return treeCache;
 }
 
-// [證據 …] 行結尾附目前工作樹指紋，完成門檻只認指紋等於當下工作樹的證據
-function tagEvidence(root, lines) {
-  if (!lines.some((l) => l.startsWith('[證據'))) return lines;
+function treeOrDie(root, what) {
   const t = currentTree(root);
-  if (!t.id) die(`算不出工作樹指紋，紀錄行沒有寫入：${t.errs.join('；') || '（git 沒有輸出）'}\n${TREE_FIX}`);
-  return lines.map((l) => (l.startsWith('[證據') ? `${l.trimEnd()} @樹:${t.id}` : l));
+  if (!t.id) die(`算不出工作樹指紋，${what}：${t.errs.join('；') || '（git 沒有輸出）'}\n${TREE_FIX}`);
+  return t.id;
+}
+
+// [證據 …] 與不重審行結尾附目前工作樹指紋，完成門檻只認指紋等於當下工作樹的行
+function tagTree(root, lines) {
+  const needs = (l) => l.startsWith('[證據') || /^\[紀錄\]\s*不重審：只新增測試/.test(l);
+  if (!lines.some(needs)) return lines;
+  const id = treeOrDie(root, '紀錄行沒有寫入');
+  return lines.map((l) => (needs(l) ? `${l.trimEnd()} @樹:${id}` : l));
 }
 
 function main() {
@@ -803,7 +815,7 @@ function main() {
     } catch (e) {
       die(`--new 需要 git repo 且至少有一個 commit：${String(e.stderr || e.message).trim()}`);
     }
-    const newLines = tagEvidence(root, resolveReviewRefs(root, args.lines));
+    const newLines = tagTree(root, resolveReviewRefs(root, args.lines));
     ensureExcluded(root);
     fields['分支'] = fields['分支'] || '尚未建立';
     const body = [
@@ -903,18 +915,21 @@ function main() {
         opinions: args.opinions,
       });
     } catch (e) { die(e.message); }
+    let out = text;
     if (args.outFile) {
       fs.mkdirSync(path.dirname(path.resolve(args.outFile)), { recursive: true });
       fs.writeFileSync(args.outFile, text);
-      process.stdout.write(`已輸出 ${args.prompt} prompt 到 ${lib.normalize(args.outFile)}\n`);
-    } else if (args.stdout) {
-      process.stdout.write(text);
-    } else {
+      out = `已輸出 ${args.prompt} prompt 到 ${lib.normalize(args.outFile)}\n`;
+    } else if (!args.stdout) {
       const file = writePromptFile(root, args, text);
-      process.stdout.write(file
-        ? `先用 Read 讀 ${lib.normalize(file)}：這是 log.js 機械組裝的完整派工說明，照它做。這是 .doit/ 底下你唯一可以讀的檔；讀不到就回報受阻，不要讀 .doit/ 的其他檔案。\n`
-        : text);
+      if (file) out = `先用 Read 讀 ${lib.normalize(file)}：這是 log.js 機械組裝的完整派工說明，照它做。這是 .doit/ 底下你唯一可以讀的檔；讀不到就回報受阻，不要讀 .doit/ 的其他檔案。\n`;
     }
+    // --out 可能寫在專案內，要先寫檔再算指紋；派工行記成功才印派工指示
+    if (['verifier', 'reviewer'].includes(args.prompt)) {
+      const line = stamp(`[紀錄] 派工 ${args.prompt} @樹:${treeOrDie(root, '沒有派工')}`);
+      fs.writeFileSync(task.taskPath, serialize(task.fields, appendLogLines(task.lines.slice(task.headerEnd + 1), [line])));
+    }
+    process.stdout.write(out);
     return;
   }
 
@@ -982,7 +997,7 @@ function main() {
       ![lib.STATUS.DONE, lib.STATUS.ABORTED].includes(newStatus)) fields['下一步'] = '';
 
   args.lines.forEach(checkLine);
-  const newLines = tagEvidence(root, resolveReviewRefs(root, args.lines)).map(stamp);
+  const newLines = tagTree(root, resolveReviewRefs(root, args.lines)).map(stamp);
   for (const [k, v] of args.sets) {
     // 批准不自動留紀錄：階段 4 已要求 agent 手寫 [批准 vN] 「原話」，避免重複兩行
     if (['狀態', '計畫版本', '等級'].includes(k)) newLines.push(stamp(`[紀錄] ${k} → ${v}`));

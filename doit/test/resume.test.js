@@ -4,7 +4,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { STATE, check, done, runLog, git, mkRepo, tname, tfile } = require('./helpers');
+const { check, done, runLog, git, mkRepo, tname, tfile } = require('./helpers');
 
 console.log('\n[R1] --resume-check：無任務、單一可接手、分支異常');
 const r1 = mkRepo('doit-res1-');
@@ -257,4 +257,5 @@ const mergeStray = runLog(['--resume-check'], r8, 'A');
 check('合併進行中：計畫外且對方沒改過的 src/stray.js 仍報異常，且只列它',
   mergeStray.code === 0 && mergeStray.out.includes('異常差異：發現計畫外未 commit 檔案：src/stray.js\n'), mergeStray.out);
 fs.rmSync(r8, { recursive: true, force: true });
+
 done();

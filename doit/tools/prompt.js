@@ -270,6 +270,8 @@ function buildReviewer(root, task, parsed, log, opts) {
   ];
   if (tier === '高') {
     lines.push('（高風險：verifier 同時在專案目錄實跑；你與 verifier 平行，以讀 diff 為主，不跑整套測試或 build）');
+  } else if (tier === '中') {
+    lines.push('（中風險：整套驗證由主流程跑；你以讀 diff 為主，不跑整套測試或 build）');
   }
   lines.push(
     '',

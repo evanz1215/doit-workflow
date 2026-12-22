@@ -117,7 +117,11 @@ check('高風險 reviewer 首審：自動加與 verifier 平行提示行、含�
 // 中風險 reviewer 不含平行提示行
 runLog(['--set', '等級=中'], repo, 'P');
 const rvMed = runLog(['--prompt', 'reviewer', '--stdout'], repo, 'P');
-check('中風險 reviewer 首審：不含高風險平行提示行', rvMed.code === 0 && !rvMed.out.includes('你與 verifier 平行'), rvMed.out);
+const rvMedRe = runLog(['--prompt', 'reviewer', '--rereview', 'none', '--stdout'], repo, 'P');
+for (const [name, r] of [['首審', rvMed], ['重審', rvMedRe]]) {
+  check(`標準9：中風險 reviewer ${name}：含不跑整套測試或 build，不含高風險平行提示行`,
+    r.code === 0 && r.out.includes('不跑整套測試或 build') && !r.out.includes('你與 verifier 平行'), r.out + r.err);
+}
 runLog(['--set', '等級=高'], repo, 'P');
 
 // 4. 重審（帶快照＋未追蹤檔修改＋--out 寫檔）
@@ -220,6 +224,39 @@ check('標準11：--help 的 --prompt 說明寫出預設寫 .doit/prompts/ 與 -
   helpPrompt.includes('.doit/prompts/') && helpPrompt.includes('--stdout'), helpPrompt);
 
 fs.rmSync(repo, { recursive: true, force: true });
+
+console.log('\n[P5] --prompt verifier／reviewer 成功時記派工行（標準 3）');
+{
+  const { treeId } = require('../tools/snapshot');
+  const dRepo = mkRepo('doit-prompt-disp-');
+  runLog(['--new', 'disp', '--set', '等級=高', '--set', '下一步=探索'], dRepo, 'P');
+  const dText = () => fs.readFileSync(tfile('disp', dRepo), 'utf8');
+  const dispLines = () => (dText().match(/^\[[^\]]+\] \[紀錄\] 派工 .*$/gm) || []).map((l) => l.replace(/^\[[^\]]+\] /, ''));
+  const noPlanBefore = dText();
+  const noPlan = runLog(['--prompt', 'reviewer'], dRepo, 'P');
+  check('沒有計畫、產生失敗 → exit 1、任務檔不變', noPlan.code === 1 && dText() === noPlanBefore, noPlan.err);
+  fs.appendFileSync(tfile('disp', dRepo), ['', '## 計畫 v1', '', '### 實作步驟', '| 步 | 做什麼 | 改哪些檔案 | 依賴 | 這一步的驗證 | 對應標準 |',
+    '|---|---|---|---|---|---|', '| 1 | 做 | `a.js` | 無 | t | 1 |', ''].join('\n'));
+  runLog(['--snapshot', 'r1'], dRepo, 'P');
+  const oldTree = treeId(dRepo).slice(0, 12);
+  for (const who of ['reviewer', 'verifier']) {
+    const inRepo = path.join(dRepo, `${who}-prompt.md`);
+    for (const extra of [[], ['--stdout'], ['--rereview', 'r1'], ['--out', inRepo]]) {
+      const n = dispLines().length;
+      const r = runLog(['--prompt', who, ...extra], dRepo, 'P');
+      const now = treeId(dRepo).slice(0, 12);
+      const got = dispLines();
+      check(`--prompt ${[who, ...extra.slice(0, 1)].join(' ')}：多一行派工 ${who}，指紋等於當下工作樹`,
+        r.code === 0 && got.length === n + 1 && got[n] === `[紀錄] 派工 ${who} @樹:${now}`, r.err + got.join('\n'));
+    }
+  }
+  check('--out 到專案內檔案時指紋算進那個檔', !dispLines().at(-1).endsWith(oldTree), dispLines().join('\n'));
+  const before = dText();
+  const im = runLog(['--prompt', 'implementer', '--step', '1'], dRepo, 'P');
+  const pc = runLog(['--prompt', 'plan-critic'], dRepo, 'P');
+  check('implementer、plan-critic 不寫派工行，任務檔不變', im.code === 0 && pc.code === 0 && dText() === before, im.err + pc.err);
+  fs.rmSync(dRepo, { recursive: true, force: true });
+}
 
 console.log('\n[P3] 步驟表「對應標準」寫範圍時，implementer prompt 帶出範圍內每一條');
 const rRepo = mkRepo('doit-prompt-range-');

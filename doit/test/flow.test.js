@@ -126,6 +126,9 @@ const stopBlockedBy = (lines) => (stopWith(lines).json || {}).decision === 'bloc
 const LJ = 'node "C:/x/doit/tools/log.js"';
 check('紀錄有 log.js --set 指令（路徑帶引號）→ 擋', stopBlockedBy([`${LJ} --set "下一步=x"`]));
 check('只有唯讀 log.js 指令（--lessons/--show/--timing/--ref/--new-plan）→ 放行', allowed(stopWith([`${LJ} --lessons`, `${LJ} --show`, `${LJ} --timing`, `${LJ} --ref review`, `${LJ} --new-plan foo`])));
+check('標準 16：只有 --prompt reviewer／verifier（會記派工行）→ 擋',
+  stopBlockedBy([`${LJ} --prompt reviewer`]) && stopBlockedBy([`${LJ} --prompt verifier --rereview r1`]));
+check('標準 16：只有 --prompt implementer／plan-critic → 放行', allowed(stopWith([`${LJ} --prompt implementer --step 1`, `${LJ} --prompt plan-critic`])));
 check('log.js --new slug → 擋', stopBlockedBy([`${LJ} --show`, `${LJ} --new slug`]));
 check('log.js --close 完成 → 擋', stopBlockedBy([`${LJ} --close 完成`]));
 check('log.js 紀錄行參數 "[紀錄] x" → 擋', stopBlockedBy([`${LJ} "[紀錄] x"`]));
