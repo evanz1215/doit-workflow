@@ -19,7 +19,7 @@ check('--help 成功且列出用法、plan-critic、verifier、下一步清空�
 const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
 check('--help 完成門檻寫明逐條檢查驗收標準與退回舊規則的條件',
   /驗收標準表的每個編號/.test(help.out) && /解析不到驗收標準表時退回至少一行/.test(help.out), help.out);
-check('plugin.json 版號格式正確（0.2.53）', pkg.version === '0.2.53', pkg.version);
+check('plugin.json 版號格式正確（0.2.54）', pkg.version === '0.2.54', pkg.version);
 check('--help 寫明動作選項不能和 --set／紀錄行併用、要分開成兩次呼叫',
   /不能和 --set、--close、紀錄行併用/.test(help.out) && /分開成兩次呼叫/.test(help.out), help.out);
 check('--help 寫明結論行可寫 @HEAD、寫入時換成實際短 SHA',
@@ -232,6 +232,28 @@ const agentMinor = (a) => (fs.readFileSync(path.join(PLUGIN, 'agents', `${a}.md`
 check('reviewer.md 的 minor 只報會影響行為或日後容易出錯的，命名、措辭不報，違反慣例照報，附正反例',
   hasAll(agentMinor('reviewer'), ['會影響行為或日後容易出錯', '命名、措辭不報', '違反收到的專案慣例的仍照報', '正例', '反例']), agentMinor('reviewer'));
 check('plan-critic.md 的 minor 不列「措辭」', agentMinor('plan-critic').includes('步驟粒度') && !agentMinor('plan-critic').includes('措辭'), agentMinor('plan-critic'));
+const lineWith = (text, w) => text.split(/\r?\n/).find((l) => l.includes(w)) || '';
+const agentText = (a) => fs.readFileSync(path.join(PLUGIN, 'agents', `${a}.md`), 'utf8');
+const planFormat = refText('plan-format.md');
+const narrowRule = lineWith(planFormat, '**中間步驟只跑受影響的測試**');
+check('plan-format.md 非最後一步只跑受影響的測試、整套放最後一步、例外寫理由，附真實正反例',
+  hasAll(narrowRule, ['非最後一步', '整套', '放最後一步', '例外要在該欄寫理由', '理由：', '例外正例：speed-up-review', '反例：close-small-gaps']), narrowRule);
+const depRule = lineWith(planFormat, '- **依賴**：');
+check('plan-format.md 平行條件仍寫明改檔不交集、不跑整套測試與 build、不啟動 dev server、拿不準就依序',
+  hasAll(depRule, ['兩兩沒有交集', '整套測試', 'build', 'dev server', '拿不準', '`implement.md`「平行派工」']), depRule);
+const implVerify = lineWith(agentText('implementer'), '**跑這一步的驗證**');
+check('implementer.md 驗證通過就回報，不重跑也不加跑計畫沒要求的檢查，仍限 2 次驗證並保留紅綠燈規則',
+  hasAll(implVerify, ['通過就回報', '不重跑', '不加跑計畫沒要求的檢查', '最多跑 2 次驗證']) && agentText('implementer').includes('**修 bug 先看到紅燈**'), implVerify);
+const edgeRule = lineWith(agentText('verifier'), '**邊界輸入**');
+check('verifier.md 邊界輸入三類試完就停，結果可疑才往下追',
+  hasAll(edgeRule, ['三類', '試完就停', '結果可疑才往下追', '空／null／undefined', '極值', '非法型別或格式']) && !edgeRule.includes('至少三類'), edgeRule);
+const blockerRow = lineWith(reviewText, '| blocker |');
+check('review.md blocker 先重現再修，成立就必須修', hasAll(blockerRow, ['先重現再修', '成立就必須修', '沒有例外', '修不了停下交使用者', '有爭議的 blocker']), blockerRow);
+const disputed = lineWith(reviewText, '- **有爭議的 blocker**');
+check('review.md 有爭議的 blocker：要有反證、拿不準照修、不改檔交使用者、記已定的決定後重派、又提同一條就停',
+  hasAll(disputed, ['重現不出來不等於不成立', '反例：', '反證', '拿不準就照修', '整批先不改檔', '待使用者', '`[紀錄] 已定的決定：', '重派提出的審查者', '不算修正輪數', '又提同一條就停下', 'plan-critic', '批准請求']), disputed);
+check('workflow-design.md 第 0 節與階段 7 同步 blocker 先重現、不成立交使用者決定',
+  /^\| 審查意見 blocker／major 必須修 \|[^\n]*先重現再修[^\n]*使用者決定/m.test(designDoc) && /^- blocker 先重現再修[^\n]*反證[^\n]*使用者決定[^\n]*重派/m.test(designDoc));
 const reportingText = refText('reporting.md');
 check('reporting.md 沒有 TodoWrite，三份文件不要求回報沒內容的階段',
   !reportingText.includes('TodoWrite') && [reportingText, refText('preflight.md'), goSkill].every((t) => !/無阻擋型疑問|低風險，跳過|無疑問輸出一行|無疑問一行/.test(t)));
