@@ -31,7 +31,8 @@ function formatDecisions(log) {
 }
 
 function formatConventions(sections) {
-  return clean(sections['專案慣例'], '（無額外記錄；請見專案 CLAUDE.md／README.md）');
+  // 這一節是主流程整理的摘要，可能漏規則
+  return `${clean(sections['專案慣例'], '（無額外記錄；請見專案 CLAUDE.md／README.md）')}\n\n（這一節是摘要，不一致時以專案 CLAUDE.md 原文為準）`;
 }
 
 function resolveReReviewDiff(root, task, snapLabel) {

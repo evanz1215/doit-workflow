@@ -114,6 +114,13 @@ check('高風險 reviewer 首審：自動加與 verifier 平行提示行、含�
   rv1.out.includes('### 做法') && rv1.out.includes('### 範圍外') && !rv1.out.includes('### 測試策略') &&
   !rv1.out.includes('## 紀錄') && !rv1.out.includes('內部推理機密') && !DOIT_FILE_RE.test(rv1.out), rv1.out + rv1.err);
 
+// 專案慣例是主流程整理的摘要，可能漏規則，所以三個角色都要看到以原文為準
+const CONV_NOTE = '不一致時以專案 CLAUDE.md 原文為準';
+for (const [name, r] of [['plan-critic', pc1], ['implementer', im2], ['reviewer', rv1]]) {
+  check(`${name}：有填專案慣例時，摘要後面寫明以 CLAUDE.md 原文為準`,
+    r.out.includes(CONV_NOTE) && r.out.indexOf('禁止使用第三方套件') < r.out.indexOf(CONV_NOTE), r.out);
+}
+
 // 中風險 reviewer 不含平行提示行
 runLog(['--set', '等級=中'], repo, 'P');
 const rvMed = runLog(['--prompt', 'reviewer', '--stdout'], repo, 'P');
@@ -255,6 +262,12 @@ console.log('\n[P5] --prompt verifier／reviewer 成功時記派工行（標準 
   const im = runLog(['--prompt', 'implementer', '--step', '1'], dRepo, 'P');
   const pc = runLog(['--prompt', 'plan-critic'], dRepo, 'P');
   check('implementer、plan-critic 不寫派工行，任務檔不變', im.code === 0 && pc.code === 0 && dText() === before, im.err + pc.err);
+  const rvEmpty = runLog(['--prompt', 'reviewer', '--stdout'], dRepo, 'P');
+  for (const [name, args] of [['plan-critic', []], ['implementer', ['--step', '1']]]) {
+    const r = runLog(['--prompt', name, ...args, '--stdout'], dRepo, 'P');
+    check(`${name}：沒填專案慣例時也寫明以 CLAUDE.md 原文為準`, r.out.includes('（無額外記錄') && r.out.includes(CONV_NOTE), r.out + r.err);
+  }
+  check('reviewer：沒填專案慣例時也寫明以 CLAUDE.md 原文為準', rvEmpty.out.includes('（無額外記錄') && rvEmpty.out.includes(CONV_NOTE), rvEmpty.out + rvEmpty.err);
   fs.rmSync(dRepo, { recursive: true, force: true });
 }
 

@@ -118,6 +118,26 @@ L(NRR);
 L(RV, EV);
 rejected('標準 6：不重審行寫在派工之後、結論之前 → 不算數', [`reviewer ${STALE}`]);
 
+abort();
+
+const BL = (s) => `[審查 reviewer] [blocker] a.js:1 空值會壞 → ${s}`;
+start();
+dispatch('reviewer');
+L(GATE.NF, BL('待使用者決定：node a.js 印出 0'), EV);
+L('--set', '狀態=待使用者', '--set', '下一步=使用者決定 blocker 是否成立');
+L('--set', '狀態=待審查', '--set', '下一步=重派 reviewer', '[紀錄] 已定的決定：a.js 空值 → 維持現狀，回傳 0');
+rejected('有爭議的 blocker：只記已定的決定、沒重派 → 被拒', ['reviewer 有 1 條待處理的 blocker']);
+const again = L('--prompt', 'reviewer', '--stdout');
+check('有爭議的 blocker：重派的 prompt 帶已定的決定', again.code === 0 && again.out.includes('a.js 空值 → 維持現狀，回傳 0'), again.out + again.err);
+rejected('有爭議的 blocker：重派後還沒有新結論 → 被拒', ['reviewer 最後一次派工之後還沒有結論']);
+L(RV);
+passed('有爭議的 blocker：重派並取得可合併 → 通過，不用改檔也不用重記證據');
+
+start();
+dispatch('reviewer');
+L(GATE.NF, BL('不採納：重現不出來'), EV);
+rejected('blocker 寫不採納 → 仍被拒', ['blocker 不能不採納']);
+
 for (const line of [`[紀錄] 派工 reviewer @樹:${tree}`, `[紀錄] 派工 verifier @樹:${tree}`, `${NRR} @樹:${tree}`]) {
   const before = fText();
   const r = L('[紀錄] 這行不該寫入', line);
