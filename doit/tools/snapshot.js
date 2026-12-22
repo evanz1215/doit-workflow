@@ -111,6 +111,8 @@ function createSnapshot(root, task, labelOpt, note) {
     createdAt: lib.nowStamp(),
     headSha,
     gitRef,
+    // --resume-check 用來確認快照就是上次派工審查的內容，才能當重審基準
+    tree: treeId(root),
     files,
     untrackedBackedUp,
   });
@@ -125,6 +127,44 @@ function createSnapshot(root, task, labelOpt, note) {
     untrackedCount: untrackedBackedUp.length,
     logLine: `[紀錄] 修正前快照 ${label}（${gitRef.slice(0, 7)}）：${cleanNote}`,
   };
+}
+
+function gitBlob(cwd, spec) {
+  const r = spawnSync('git', ['cat-file', '-p', spec], { cwd });
+  return r.error || r.status !== 0 ? null : r.stdout;
+}
+
+// 只有確定「只附加在檔尾」的測試檔才算純新增：中段插 return; 或 .skip 也會弱化測試。
+// 任何拿不準的情況（binary、比對基準不在、解析不到）都要重審；刪檔與改名由呼叫端先擋
+function isPureAdd(cwd, file, isNew, readOld, diffArgs) {
+  if (!isTestFile(file)) return false;
+  if (isNew) return true;
+  let oldBuf;
+  try { oldBuf = readOld(); } catch { return false; }
+  if (!oldBuf) return false;
+  const r = spawnSync('git', ['diff', '--no-color', '--no-ext-diff', '-U0', ...diffArgs], { cwd, encoding: 'utf8' });
+  // --no-index 有差異時 exit 1
+  if (r.error || (r.status !== 0 && r.status !== 1)) return false;
+  let oldLines = oldBuf.filter((b) => b === 0x0a).length;
+  if (oldBuf.length && oldBuf[oldBuf.length - 1] !== 0x0a) oldLines++;
+  const hunks = [...r.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/gm)];
+  return hunks.length > 0 && hunks.every((h) => h[2] === '0' && Number(h[1]) >= oldLines);
+}
+
+// 兩個 tree（派工當下與目前）之間的變更與其中要重審的檔；tree 物件不在（例如被 git gc 清掉）回 null
+function treeChanges(root, from, to) {
+  // --no-renames：改名拆成刪除加新增，舊路徑的刪除才看得到
+  const out = gitOut(['diff', '--no-renames', '--name-status', '-z', `${from}^{tree}`, `${to}^{tree}`], root);
+  if (out === null) return null;
+  const parts = out.split('\0');
+  const changed = [], reReviewFiles = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [code, f] = [parts[i], parts[i + 1]];
+    changed.push(f);
+    const pure = code !== 'D' && isPureAdd(root, f, code === 'A', () => gitBlob(root, `${from}:${f}`), [from, to, '--', `:(top,literal)${f}`]);
+    if (!pure) reReviewFiles.push(f);
+  }
+  return { changed, reReviewFiles };
 }
 
 function diffSince(root, task, labelOpt) {
@@ -182,37 +222,16 @@ function diffSince(root, task, labelOpt) {
 
   const gitRefValid = spawnSync('git', ['cat-file', '-e', `${snap.gitRef}^{commit}`], { cwd: taskDir }).status === 0;
   const backupRoot = path.join(dir, `${label}.untracked`);
-  // 只有確定「只附加在檔尾」的測試檔才算純新增：中段插 return; 或 .skip 也會弱化測試。
-  // 任何拿不準的情況（刪檔、改名、binary、比對基準不在、解析不到）都要重審
   const pureAdd = (f) => {
-    if (!isTestFile(f) || deleted.includes(f)) return false;
-    if (added.includes(f)) return true;
+    if (deleted.includes(f)) return false;
     const c = cur.get(f);
-    if (c && /[RC]/.test(c.code)) return false;
+    if (!added.includes(f) && c && /[RC]/.test(c.code)) return false;
     const prev = snap.files[f];
-    const diffOpts = ['diff', '--no-color', '--no-ext-diff', '-U0'];
-    let r;
-    let oldBuf;
-    try {
-      if (prev && prev.code === '??') {
-        const bPath = path.join(backupRoot, f);
-        if (!fs.existsSync(bPath)) return false;
-        oldBuf = fs.readFileSync(bPath);
-        r = spawnSync('git', [...diffOpts, '--no-index', '--', bPath, path.join(taskDir, f)], { cwd: taskDir, encoding: 'utf8' });
-      } else {
-        if (!gitRefValid) return false;
-        const blob = spawnSync('git', ['cat-file', '-p', `${snap.gitRef}:${f}`], { cwd: taskDir });
-        if (blob.error || blob.status !== 0) return false;
-        oldBuf = blob.stdout;
-        r = spawnSync('git', [...diffOpts, snap.gitRef, '--', f], { cwd: taskDir, encoding: 'utf8' });
-      }
-    } catch { return false; }
-    // --no-index 有差異時 exit 1
-    if (r.error || (r.status !== 0 && r.status !== 1)) return false;
-    let oldLines = oldBuf.filter((b) => b === 0x0a).length;
-    if (oldBuf.length && oldBuf[oldBuf.length - 1] !== 0x0a) oldLines++;
-    const hunks = [...r.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/gm)];
-    return hunks.length > 0 && hunks.every((h) => h[2] === '0' && Number(h[1]) >= oldLines);
+    if (prev && prev.code === '??') {
+      const bPath = path.join(backupRoot, f);
+      return isPureAdd(taskDir, f, false, () => fs.readFileSync(bPath), ['--no-index', '--', bPath, path.join(taskDir, f)]);
+    }
+    return isPureAdd(taskDir, f, added.includes(f), () => gitBlob(taskDir, `${snap.gitRef}:${f}`), [snap.gitRef, '--', f]);
   };
   const reReviewFiles = changed.filter((f) => !pureAdd(f));
   const needReReview = reReviewFiles.length > 0;
@@ -298,6 +317,7 @@ module.exports = {
   listSnapshots,
   createSnapshot,
   diffSince,
+  treeChanges,
   treeId,
   gitPathFromRevParse,
   checkAllowed,

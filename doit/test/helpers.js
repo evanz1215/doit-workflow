@@ -128,6 +128,37 @@ function mkGate(prefix) {
   return { ga, gFile, gText, gate, nextSlug, gCount };
 }
 
+// 最後驗證失敗與不重審行案例的暫存 repo（session V）與情境 helper
+function mkVerify(prefix) {
+  const gv = mkRepo(prefix);
+  const L = (...a) => runLog(a, gv, 'V');
+  const vFile = () => path.join(gv, STATE, 'tasks', ptrText('V', gv));
+  const vText = () => fs.readFileSync(vFile(), 'utf8');
+  const W = (f, s) => { fs.mkdirSync(path.dirname(path.join(gv, f)), { recursive: true }); fs.writeFileSync(path.join(gv, f), s); };
+  const must = (...a) => { const r = L(...a); if (r.code !== 0) check(`前置：${a.join(' ')}`, false, r.err); };
+  const clean = () => { git(['reset', '-q', '--hard'], gv); git(['clean', '-fdq'], gv); };
+  let vN = 0;
+  // 每個情境從乾淨的工作目錄開一個待審查的中風險任務，lines 是一開始就有的紀錄行；nums 是驗收標準編號，空的就不寫表
+  const start = (nums = [], ...lines) => {
+    if (vN && fieldOf(vFile(), '狀態') !== '完成') must('--close', '中止');
+    clean();
+    must('--new', `v${++vN}`, '--set', '等級=中', '--set', '計畫版本=1', '--set', '狀態=待審查', '--set', '下一步=等審查', ...lines);
+    const table = nums.length ? `\n### 驗收標準\n| # | 標準 | 怎麼證明 |\n|---|---|---|\n${nums.map((n) => `| ${n} | s | p |`).join('\n')}\n` : '';
+    fs.appendFileSync(vFile(), `\n## 計畫 v1\n\n### 做法\n改\n${table}`);
+  };
+  const dispatch = () => must('--prompt', 'reviewer');
+  const rejected = (name, args, has, hasNot = []) => {
+    const before = vText();
+    const r = L(...args);
+    check(name, r.code === 1 && vText() === before && has.every((s) => r.err.includes(s)) && !hasNot.some((s) => r.err.includes(s)), `exit ${r.code}：${r.err}`);
+  };
+  const passed = (name) => {
+    const r = L('--close', '完成');
+    check(name, r.code === 0 && fieldOf(vFile(), '狀態') === '完成', r.err);
+  };
+  return { gv, L, vFile, vText, W, clean, start, must, dispatch, rejected, passed };
+}
+
 const hasAll = (t, list) => list.every((s) => t.includes(s));
 const missing = (t, list) => list.filter((s) => !t.includes(s)).join(' ｜ ');
 const textCheck = (name, t, must, mustNot = []) => check(name, hasAll(t, must) && !mustNot.some((s) => t.includes(s)), `缺：${missing(t, must)}；不該有：${mustNot.filter((s) => t.includes(s)).join(' ｜ ')}`);
@@ -136,5 +167,5 @@ module.exports = {
   PLUGIN, HOOKS, LOG, STATE,
   check, done, envFor, run, runLog, git, denied, allowed, denyMsg, closeDone,
   mkRepo, day, tname, ptr, ptrText, tfile, fieldOf,
-  hasAll, missing, textCheck, GATE, mkGate,
+  hasAll, missing, textCheck, GATE, mkGate, mkVerify,
 };

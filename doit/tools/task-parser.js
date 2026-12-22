@@ -2,7 +2,7 @@
 // 解析任務檔章節、最新計畫 vN、實作步驟表、驗收標準表與紀錄行狀態。
 // 供 snapshot.js、resume.js、prompt.js 共用，零外部依賴。
 
-const { STAMP_RE } = require('./gate.js');
+const { STAMP_RE, NO_REREVIEW_RE } = require('./gate.js');
 
 function stripFrontmatter(text) {
   const lines = String(text || '').split(/\r?\n/);
@@ -214,7 +214,7 @@ function parseLogEntries(recordText) {
           if (targets.includes(who)) reReviewDeclared = true;
           continue;
         }
-        if (/^\[紀錄\] 不重審：只新增測試/.test(e.text)) { noReReview = true; continue; }
+        if (NO_REREVIEW_RE.test(e.text)) { noReReview = true; continue; }
         const f = e.text.match(fixRe);
         if (f) { fixes[f[1]]++; continue; }
         const m = e.text.match(opRe);

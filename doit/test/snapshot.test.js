@@ -34,7 +34,7 @@ check('不合法標籤被拒', runLog(['--snapshot', '../bad'], repo, 'S').code 
 // 2. 尚未修改時 --diff-check：全部為無、動到非測試為否
 const d0 = runLog(['--diff-check', 'r1'], repo, 'S');
 check('無變更時 --diff-check 回無且需要重審為否',
-  d0.code === 0 && d0.out.includes('新增: 無') && d0.out.includes('修改: 無') && d0.out.includes('需要重審: 否'), d0.out + d0.err);
+  d0.code === 0 && d0.out.includes('新增: 無') && d0.out.includes('修改: 無') && d0.out.includes('需要重審: 否（快照後沒有變更）') && !d0.out.includes('不重審'), d0.out + d0.err);
 
 // 3. 模擬多批分開派工：派工 1 前拍 r1-p1，改「原本就已存在且未追蹤」的 src/app.js
 const sp1 = runLog(['--snapshot', 'r1-p1', '--note', '意見 1'], repo, 'S');

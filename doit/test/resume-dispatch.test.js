@@ -48,5 +48,32 @@ passedReview();
 resume('都通過 → 先補齊缺的或過期的證據', ['所有審查皆已通過', '先補齊缺的或過期的 [證據 標準N]']);
 R9('--prompt', 'reviewer');
 resume('重新派工後還沒有新結論 → 只重派 reviewer', ['尚缺新結論：reviewer', '審全部變更'], ['先補齊缺的']);
+
+passedReview(FAIL2);
+R9('--prompt', 'reviewer');
+R9('[審查 reviewer @HEAD] 結論：可合併');
+resume('失敗後重新派工並取得新結論，但沒重記證據 → 仍叫人重跑失敗標準', ['標準 2 TypeError: x', '重跑失敗的標準'], ['所有審查皆已通過']);
+
+const newTest = path.join(r9, 'test', 'n.test.js');
+const addTest9 = () => { fs.mkdirSync(path.dirname(newTest), { recursive: true }); fs.writeFileSync(newTest, 'test(1);\n'); };
+passedReview();
+edit9('# 快照前就改了\n');
+R9('--snapshot', 'r1');
+addTest9();
+resume('快照前改了 README.md、快照後只新增測試 → 全量重審，不建議不重審也不拿快照當基準', ['[紀錄] 重審：reviewer', '審全部變更'], ['不重審：', '--rereview']);
+R9('[紀錄] 重審：reviewer');
+resume('同上，已宣告重審 → 仍是審全部變更', ['尚缺新結論：reviewer', '審全部變更'], ['--rereview']);
+
+fs.rmSync(newTest);
+passedReview();
+addTest9();
+resume('派工後只新增測試（沒拍快照）→ 建議記不重審', ['只新增測試（test/n.test.js）', '[紀錄] 不重審：只新增測試'], ['[紀錄] 重審：']);
+
+passedReview();
+R9('--snapshot', 'r1');
+edit9('# 重審到一半\n');
+R9('[紀錄] 重審：reviewer');
+R9('--prompt', 'reviewer', '--rereview', 'r1');
+resume('快照就是上次審查的內容，重審派工後中斷 → 仍用 --rereview r1', ['尚缺新結論：reviewer', '--rereview r1']);
 fs.rmSync(r9, { recursive: true, force: true });
 done();

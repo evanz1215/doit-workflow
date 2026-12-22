@@ -2,11 +2,12 @@
 // 確定性中斷接續診斷（log.js --resume-check）：100% 唯讀，不修改任何檔案。
 // 取代散落在 SKILL.md、plan-format.md、implement.md、review.md 的五處重複接續文字。
 
+const path = require('path');
 const { spawnSync } = require('child_process');
 const lib = require('../hooks/lib.js');
-const { parseSections, parseStepsTable, parseLogEntries } = require('./task-parser.js');
-const { gitStatusList, listSnapshots, diffSince, treeId } = require('./snapshot.js');
-const { DISPATCH_RE, dispatchState, evidenceNums } = require('./gate.js');
+const { parseSections, parseStepsTable, parseLogEntries, criteriaNums, manualCriteria } = require('./task-parser.js');
+const { gitStatusList, listSnapshots, snapDirOf, diffSince, treeChanges, treeId } = require('./snapshot.js');
+const { DISPATCH_RE, dispatchState, lastDispatches, openFailures } = require('./gate.js');
 
 function gitRun(args, cwd) {
   return spawnSync('git', args, { cwd, encoding: 'utf8' });
@@ -106,7 +107,7 @@ function resumeCheck(root, sessionKey, config) {
       : null;
     diagnoseImplementing(lines, steps, log, dirtyFiles, nextField, config, tier, theirFiles);
   } else if (status === lib.STATUS.WAIT_REVIEW) {
-    diagnoseReview(lines, root, task, tier, log);
+    diagnoseReview(lines, root, task, tier, log, parsed.latestPlan);
   }
 
   return { code: 0, text: lines.join('\n') + '\n' };
@@ -166,7 +167,7 @@ function diagnoseImplementing(lines, steps, log, dirtyFiles, nextField, config, 
   }
 }
 
-function diagnoseReview(lines, root, task, tier, log) {
+function diagnoseReview(lines, root, task, tier, log, plan) {
   const required = tier === '高' ? ['verifier', 'reviewer'] : tier === '中' ? ['reviewer'] : [];
   if (!required.length) {
     lines.push('斷點：低風險待審查（無需審查）');
@@ -195,28 +196,27 @@ function diagnoseReview(lines, root, task, tier, log) {
   // 這一批修正的批次快照＝這些審查者最後一輪結論之後的第一個快照；
   // 不能取最新的：同批分次修改會再拍子快照（r1-p1、r1-p2），只看得到最後一小段變更
   const snaps = listSnapshots(root, task);
+  const texts = log.entries.map((e) => e.text);
+  // 快照前就有改動時，拿它當重審基準會漏看那些改動：快照內容要等於最後一輪結論所審的派工內容
+  const isReviewed = (label, w) => {
+    const hit = texts.slice(0, log.reviews[w].lastIdx).map((t) => t.match(DISPATCH_RE)).findLast((m) => m && m[1] === w);
+    if (!hit) return true;
+    const snap = lib.readJson(path.join(snapDirOf(root, task), `${label}.json`));
+    return !!snap && String(snap.tree || '').startsWith(hit[2]);
+  };
   const batchSnapFor = (whos) => {
     const after = Math.max(...whos.map((w) => log.reviews[w].lastIdx));
     const hit = log.snapshots.find((s) => s.idx > after);
-    return hit ? hit.label : '';
+    return hit && whos.every((w) => isReviewed(hit.label, w)) ? hit.label : '';
   };
   const batchSnap = batchSnapFor(required);
   const latestSnap = batchSnap || (snaps.length ? snaps[snaps.length - 1].label : '');
 
-  const texts = log.entries.map((e) => e.text);
   const tree = (treeId(root) || '').slice(0, 12);
   const states = new Map(required.map((w) => [w, dispatchState(texts, w, tree)]));
   // 算不出指紋時不猜有沒有改檔，完成門檻會擋
   const stale = required.filter((w) => states.get(w) === 'missing' || (tree && states.get(w) === 'stale'));
-  // 最後派工之後的驗證失敗；失敗後已重記該標準證據的不算
-  const lastDispatch = texts.findLastIndex((t) => DISPATCH_RE.test(t));
-  const failed = texts.flatMap((t, i) => {
-    const m = i > lastDispatch && t.match(/^\[紀錄\] 最後驗證失敗：(.+)$/);
-    if (!m) return [];
-    const nums = ((m[1].match(/^標準\s*(\d+(?:\s*[、,，]\s*\d+)*)/) || [])[1] || '').split(/[、,，]/).filter(Boolean).map(Number);
-    const got = evidenceNums(texts.slice(i + 1));
-    return nums.length && nums.every((n) => got.has(n)) ? [] : [m[1]];
-  });
+  const failed = openFailures(texts, tree, criteriaNums(plan), manualCriteria(plan)).map((f) => f.text);
 
   if (unfixed.length) {
     let snapHint = '（無快照檔）';
@@ -257,15 +257,17 @@ function diagnoseReview(lines, root, task, tier, log) {
     const targets = (anyFixed ? required : stale).join('、');
     // 沒有這一輪的快照，或改動都在快照之前：沒有基準能只看修正，審全部變更
     let decision = `沒有可比的快照 → 記 [紀錄] 重審：${targets}，重新 log.js --prompt <role> 派工，審全部變更`;
-    if (batchSnap) {
-      try {
-        const d = diffSince(root, task, batchSnap);
-        if (d.needReReview) {
-          decision = `快照 ${batchSnap} 顯示需要重審（${d.reReviewFiles.join('、')}）→ 確認修正已做完、跑 log.js --diff-check ${batchSnap} 後，記 [紀錄] 重審：${targets} 並用 log.js --prompt <role> --rereview ${batchSnap} 派重審`;
-        } else if (d.changed.length || !stale.length) {
-          decision = `快照 ${batchSnap} 顯示只新增測試（${d.changed.join('、') || '無'}）→ 記 [紀錄] 不重審：只新增測試，重跑全部驗收標準並重記證據後進階段 8`;
-        }
-      } catch { /* 沿用全量重審 */ }
+    let snapDiff = null;
+    if (batchSnap) try { snapDiff = diffSince(root, task, batchSnap); } catch { /* 沿用全量重審 */ }
+    // 有派工行時跟 log.js 寫入不重審行用同一個比對；沒有派工行的舊任務才只看快照
+    const dispatched = lastDispatches(texts);
+    const diffs = dispatched.size ? [...dispatched.values()].map((t) => treeChanges(root, t, tree)) : [snapDiff];
+    const added = [...new Set(diffs.flatMap((d) => (d ? d.changed : [])))];
+    const testOnly = added.length > 0 && diffs.every((d) => d && !d.reReviewFiles.length) && !required.some((w) => states.get(w) === 'missing');
+    if (testOnly) {
+      decision = `${dispatched.size ? '派工後' : `快照 ${batchSnap} 顯示`}只新增測試（${added.join('、')}）→ 記 [紀錄] 不重審：只新增測試，重跑全部驗收標準並重記證據後進階段 8`;
+    } else if (snapDiff && snapDiff.needReReview) {
+      decision = `快照 ${batchSnap} 顯示需要重審（${snapDiff.reReviewFiles.join('、')}）→ 確認修正已做完、跑 log.js --diff-check ${batchSnap} 後，記 [紀錄] 重審：${targets} 並用 log.js --prompt <role> --rereview ${batchSnap} 派重審`;
     }
     lines.push(anyFixed
       ? '斷點：審查時間點 3（意見已修完，尚未記錄重審或不重審）'
@@ -275,8 +277,8 @@ function diagnoseReview(lines, root, task, tier, log) {
   }
 
   if (failed.length) {
-    lines.push(`斷點：審查已通過但最後驗證失敗、還沒改檔（${failed.join('；')}）`);
-    lines.push(`建議動作：重跑失敗的標準；仍失敗就${batchSnap ? `用已拍的快照 ${batchSnap}` : '先拍快照（log.js --snapshot）再'}修正，修完照 --diff-check 判定要不要重審`);
+    lines.push(`斷點：審查已通過但最後驗證失敗後還沒重跑通過（${failed.join('；')}）`);
+    lines.push(`建議動作：重跑失敗的標準，通過就重記 [證據 標準N]；仍失敗就${batchSnap ? `用已拍的快照 ${batchSnap}` : '先拍快照（log.js --snapshot）再'}修正，修完照 --diff-check 判定要不要重審`);
     return;
   }
 

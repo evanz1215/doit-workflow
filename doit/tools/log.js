@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { execSync, execFileSync } = require('child_process');
 const lib = require('../hooks/lib.js');
-const { STAMP_RE, gateProblems } = require('./gate.js');
+const { STAMP_RE, NO_REREVIEW_RE, gateProblems, lastDispatches } = require('./gate.js');
 const { parseSections, criteriaNums, manualCriteria } = require('./task-parser.js');
 const snapshot = require('./snapshot.js');
 const { resumeCheck } = require('./resume.js');
@@ -86,6 +86,8 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
   [證據 …] 行寫入時結尾自動加 @樹:<12 碼>（目前工作樹內容的指紋，不含 .doit、照 .gitignore）；自己寫 @樹: 會被拒；
   算不出指紋時不寫入；[證據 …] 後面以「需使用者手動確認」開頭會被拒，改記 [未驗證 標準N]
   [紀錄] 派工 <who> @樹:…（--prompt verifier|reviewer 自動寫）與 [紀錄] 不重審：只新增測試（寫入時自動附 @樹:）也不能自己寫 @樹:
+  記不重審行時會比對每位審查者最後一次派工到現在的變更，只要有不是純新增測試的檔就拒絕寫入；沒有派工行的舊任務不查
+  [紀錄] 最後驗證失敗：標準 N <關鍵行>（多個編號用頓號或逗號）
   [未驗證 標準N] <原因>（還沒驗、要交使用者確認的標準；不附指紋，不算證據）
   [錯誤 來源：agent|使用者|環境 分類：需求|實作|工具|環境|流程] …
   [審查 reviewer @HEAD] 結論：…        [審查 verifier @HEAD] 結論：…（高風險）
@@ -109,6 +111,7 @@ plugin 目錄常常不在 session 的允許目錄內，Read 會被擋；這個�
     [證據 標準N]（一行可寫「標準1、2」），缺的編號逐一列出；解析不到驗收標準表時退回至少一行 [證據 標準N]
   - 只算 @樹: 等於目前工作樹指紋的證據行；記證據後又改了 .doit 以外的檔（含新增未忽略的檔），或沒有 @樹:（舊行、手改）
     算「過期」，逐條列出要重跑的標準，重跑後重記；commit 不改內容不算改動；算不出目前指紋時擋下
+  - [紀錄] 最後驗證失敗：標準 N 之前的 [證據 標準N] 不算，要重跑通過後重記；失敗行讀不出編號（漏冒號、編號不是用頓號或逗號分隔）時，之前的所有證據都不算
   - [未驗證 標準N] 不算證據；唯一例外是最新計畫驗收標準表該列「怎麼證明」欄含「需使用者手動確認」，此時有這行就不算缺；
     其餘交使用者確認後記 [證據 標準N] 使用者確認「原話」…
   - 等級取「等級」欄與紀錄裡所有「[紀錄] 等級 → X」中最高的（缺欄當中）；同一次呼叫改等級又設完成會被拒
@@ -685,7 +688,7 @@ function checkLine(l) {
   if (/[\r\n]/.test(l)) die('紀錄行不能含換行：一行紀錄只能是一行，多行請拆成多個參數');
   if (!TAG_RE.test(l)) die(`紀錄行格式不符：${l}\n合法標籤見 --help`);
   if (l.startsWith('[證據') && l.includes('@樹:')) die(`[證據] 行不能自己寫 @樹:（指紋由 log.js 依目前工作樹自動附上）：拿掉 @樹: 那段後重寫：${l}`);
-  if (/^\[紀錄\]\s*(派工 (verifier|reviewer)|不重審：只新增測試)/.test(l) && l.includes('@樹:')) die(`派工行與不重審行不能自己寫 @樹:（派工行由 log.js --prompt 自動記，不重審行的指紋由 log.js 自動附上）：${l}`);
+  if ((/^\[紀錄\]\s*派工 (verifier|reviewer)/.test(l) || NO_REREVIEW_RE.test(l)) && l.includes('@樹:')) die(`派工行與不重審行不能自己寫 @樹:（派工行由 log.js --prompt 自動記，不重審行的指紋由 log.js 自動附上）：${l}`);
   if (/^\[證據[^\]]*\]\s*需使用者手動確認/.test(l)) die(`還沒驗的標準不能記成 [證據]：改記 [未驗證 標準N] <原因>，交使用者確認後再記 [證據 標準N] 使用者確認「原話」…：${l}`);
   checkReview(l);
 }
@@ -747,10 +750,28 @@ function treeOrDie(root, what) {
 
 // [證據 …] 與不重審行結尾附目前工作樹指紋，完成門檻只認指紋等於當下工作樹的行
 function tagTree(root, lines) {
-  const needs = (l) => l.startsWith('[證據') || /^\[紀錄\]\s*不重審：只新增測試/.test(l);
+  const needs = (l) => l.startsWith('[證據') || NO_REREVIEW_RE.test(l);
   if (!lines.some(needs)) return lines;
   const id = treeOrDie(root, '紀錄行沒有寫入');
   return lines.map((l) => (needs(l) ? `${l.trimEnd()} @樹:${id}` : l));
+}
+
+// 不重審行寫入前實際比對：每位審查者最後一次派工的內容到現在，只能有純新增的測試。沒有派工行的舊任務不查
+function checkNoReReview(root, body, lines) {
+  if (!lines.some((l) => NO_REREVIEW_RE.test(l))) return;
+  const old = body.map((l) => l.match(STAMP_RE)).filter(Boolean).map((m) => m[4]);
+  const problems = [];
+  const whos = [];
+  for (const [who, tree] of lastDispatches(old)) {
+    const d = snapshot.treeChanges(root, tree, treeOrDie(root, '紀錄行沒有寫入'));
+    if (d && !d.reReviewFiles.length) continue;
+    whos.push(who);
+    problems.push(d ? `${who} 派工後動到的不只是新增測試：${d.reReviewFiles.join('、')}` : `${who} 派工當下的內容（@樹:${tree}）已經讀不到，無法確認只新增測試`);
+  }
+  if (problems.length) {
+    die(`不能記 [紀錄] 不重審：只新增測試，這次的紀錄行都沒有寫入：\n${problems.map((p) => `  - ${p}`).join('\n')}\n` +
+      `要重審：狀態是「待審查」時記 [紀錄] 重審：${whos.join('、')}，再依序跑 ${whos.map((w) => `log.js --prompt ${w}`).join('、')} 重新派工，補新的結論行`);
+  }
 }
 
 function main() {
@@ -952,7 +973,7 @@ function main() {
       `修改: ${fmt(d.modified)}\n` +
       `刪除: ${fmt(d.deleted)}\n` +
       `未追蹤變更: ${fmt(d.untrackedChanged)}\n` +
-      `需要重審: ${d.needReReview ? `是（${d.reReviewFiles.join('、')}）` : '否（只新增測試，可不重審，記 [紀錄] 不重審：只新增測試）'}\n` +
+      `需要重審: ${d.needReReview ? `是（${d.reReviewFiles.join('、')}）` : d.changed.length ? '否（只新增測試，可不重審，記 [紀錄] 不重審：只新增測試）' : '否（快照後沒有變更）'}\n` +
       `Diff 指令: ${d.diffCmd}${d.gitRefValid ? '' : '（快照已遺失，退回全量）'}\n`
     );
     for (const u of d.untrackedDiffs) {
@@ -997,6 +1018,7 @@ function main() {
       ![lib.STATUS.DONE, lib.STATUS.ABORTED].includes(newStatus)) fields['下一步'] = '';
 
   args.lines.forEach(checkLine);
+  checkNoReReview(root, task.lines.slice(task.headerEnd + 1), args.lines);
   const newLines = tagTree(root, resolveReviewRefs(root, args.lines)).map(stamp);
   for (const [k, v] of args.sets) {
     // 批准不自動留紀錄：階段 4 已要求 agent 手寫 [批准 vN] 「原話」，避免重複兩行
