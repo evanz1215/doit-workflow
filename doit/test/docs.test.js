@@ -19,7 +19,7 @@ check('--help 成功且列出用法、plan-critic、verifier、下一步清空�
 const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
 check('--help 完成門檻寫明逐條檢查驗收標準與退回舊規則的條件',
   /驗收標準表的每個編號/.test(help.out) && /解析不到驗收標準表時退回至少一行/.test(help.out), help.out);
-check('plugin.json 版號格式正確（0.2.52）', pkg.version === '0.2.52', pkg.version);
+check('plugin.json 版號格式正確（0.2.53）', pkg.version === '0.2.53', pkg.version);
 check('--help 寫明動作選項不能和 --set／紀錄行併用、要分開成兩次呼叫',
   /不能和 --set、--close、紀錄行併用/.test(help.out) && /分開成兩次呼叫/.test(help.out), help.out);
 check('--help 寫明結論行可寫 @HEAD、寫入時換成實際短 SHA',
@@ -209,6 +209,34 @@ const wrapUpRule = fs.readFileSync(path.join(skillsDir, 'go', 'references', 'pla
 check('plan-format.md 機械收尾（升版）併進最後一步，附理由與 judgment-rule-whys 反例、正例',
   ['升版', '不單獨成一步', '理由：', '反例', 'judgment-rule-whys', '正例'].every((w) => wrapUpRule.includes(w)), wrapUpRule);
 check('SKILL.md 階段 3 plan-critic 寫明第 2 輪有條件', !goSkill.includes('審 ≤ 2 輪') && goSkill.includes('第 2 輪有條件'));
+const WAIT_RULES = ['派工後結束回合，等完成通知', '直接回傳結果就直接處理', '等待期間不改檔、不 commit、不進下一階段', '平行派工要等全部回來才處理', '完成通知不算使用者批准'];
+for (const [name, t] of [['implement.md', implText], ['review.md', reviewText]]) {
+  check(`${name} 不再寫「前景」，寫明四條等待規則與中風險例外`,
+    !t.includes('前景') && hasAll(t, WAIT_RULES) && /中風險[^\n]*等 reviewer[^\n]*可跑最後驗證與記證據，仍不改檔/.test(t), t);
+}
+check('review.md 兩個 --prompt 依序跑（首輪與重審）',
+  /依序跑 `log\.js --prompt verifier`、`log\.js --prompt reviewer`（不可平行/.test(reviewText) && reviewText.includes('依序產生重審 prompt'), reviewText);
+check('approval.md 寫明完成通知不算批准', approvalText.includes('subagent 的完成通知不算批准'), approvalText);
+check('workflow-design.md 第 0 節與階段 7 同步等通知與中風險同時跑',
+  !designDoc.includes('前景執行') && /^\| 審查在背景 subagent 跑 \|[^\n]*結束回合等完成通知[^\n]*中風險例外/m.test(designDoc)
+  && /^- 審查都在\*\*背景 subagent\*\*跑[^\n]*結束回合等完成通知[^\n]*中風險的審查與最後驗證同時跑/m.test(designDoc));
+const stage6 = goSkill.split(/\r?\n/).find((l) => l.includes('**6 驗證**')) || '';
+const stage6Order = ['有瀏覽器驗證標準的任務與合併任務除外', '先忽略驗證會產生的檔', '--set 狀態=待審查 --set "下一步=跑最後驗證並等 reviewer"', '派 reviewer', '同一回合跑最後驗證並記證據', '結束回合等通知'].map((w) => stage6.indexOf(w));
+check('SKILL.md 階段 6 中風險先設待審查並派 reviewer、再跑最後驗證，瀏覽器驗證與合併任務除外',
+  stage6Order.every((n, i) => n > (i ? stage6Order[i - 1] : -1)), stage6);
+check('review.md 不再說階段 6 結尾已設待審查', !reviewText.includes('階段 6 結尾已設'));
+check('implement.md 寫明改檔前先拍快照與原因', implText.includes('**改檔前先拍快照**（改完才拍，`--diff-check` 看不到先前的改動）'));
+check('delivery.md 交付 commit 失敗改了檔要全量重審，指令順序固定',
+  /重跑全部驗收標準並重記證據[\s\S]*改了檔還要全量重審：[^\n]*`\[紀錄\] 重審：reviewer`[^\n]*不帶 `--rereview` 重新 `log\.js --prompt reviewer`[^\n]*有新結論才能完成[^\n]*不算修正輪數/.test(deliveryText), deliveryText);
+const agentMinor = (a) => (fs.readFileSync(path.join(PLUGIN, 'agents', `${a}.md`), 'utf8').split('\n- **minor**：')[1] || '').split('\n## ')[0];
+check('reviewer.md 的 minor 只報會影響行為或日後容易出錯的，命名、措辭不報，違反慣例照報，附正反例',
+  hasAll(agentMinor('reviewer'), ['會影響行為或日後容易出錯', '命名、措辭不報', '違反收到的專案慣例的仍照報', '正例', '反例']), agentMinor('reviewer'));
+check('plan-critic.md 的 minor 不列「措辭」', agentMinor('plan-critic').includes('步驟粒度') && !agentMinor('plan-critic').includes('措辭'), agentMinor('plan-critic'));
+const reportingText = refText('reporting.md');
+check('reporting.md 沒有 TodoWrite，三份文件不要求回報沒內容的階段',
+  !reportingText.includes('TodoWrite') && [reportingText, refText('preflight.md'), goSkill].every((t) => !/無阻擋型疑問|低風險，跳過|無疑問輸出一行|無疑問一行/.test(t)));
+check('reporting.md 仍保留實作每步一行、批准與交付卡片規則',
+  hasAll(reportingText, ['**每步一行**「實作 N／總步數」', '**批准請求（階段 4）**', '**交付回報（階段 8，最後一則訊息']), reportingText);
 const STAGE_EMOJI = ['🧰', '🔍', '❓', '📝', '✋', '🔨', '🧪', '👀', '📦', '💡'];
 check('go/SKILL.md 或 references 涵蓋十個階段 emoji',
   STAGE_EMOJI.every((e) => (goSkill + walkMd(path.join(skillsDir, 'go', 'references')).map((f) => fs.readFileSync(f, 'utf8')).join('\n')).includes(e)));

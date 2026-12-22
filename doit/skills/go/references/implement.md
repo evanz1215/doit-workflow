@@ -9,7 +9,9 @@
 
 ## 呼叫 implementer
 
-每步用 Agent 工具前景呼叫新的 `doit:implementer`（不用 SendMessage 接續）：
+**等待規則**：派工後結束回合，等完成通知（Agent 呼叫直接回傳結果就直接處理）；等待期間不改檔、不 commit、不進下一階段；平行派工要等全部回來才處理；完成通知不算使用者批准。唯一例外是中風險階段 6 等 reviewer 時可跑最後驗證與記證據，仍不改檔。
+
+每步用 Agent 工具呼叫新的 `doit:implementer`（不用 SendMessage 接續）：
 
 1. 先 `--set "下一步=步驟 N：等 implementer 回報後核對"`，並輸出派工通知。
 2. 用 `log.js --prompt` 機械組裝 prompt（自動填 `<任務目錄>`、只抽對應驗收標準與已完成步驟產出）：
@@ -25,7 +27,7 @@
 **條件**（拿不準就依序）：步驟表有「依賴」欄，同批每步依賴皆已完成、「改哪些檔案」兩兩不交集、驗證為窄驗證。
 
 1. `--set "下一步=步驟 N、M（平行）：等 implementer 回報後核對"`，各輸出一行派工通知（註明「與步驟 M 平行」）。
-2. 各用 `log.js --prompt implementer --step <K> --parallel "<N,M>"` 產生 prompt（各自原樣當 prompt），**同一則訊息**發多個前景 Agent 呼叫。
+2. 各用 `log.js --prompt implementer --step <K> --parallel "<N,M>"` 產生 prompt（各自原樣當 prompt），**同一則訊息**發多個 Agent 呼叫。
 3. **整批回來依編號核對**：範圍看 `git status --porcelain` 是否全在聯集內且可歸屬。若有一步沒過，整批先不記錄不 commit，過了的步驟不重派，沒過的**單獨**重派（「下一步」留「（平行）」，失敗次數各自算）。
 4. **整批核對過後跑合併驗證**：跑基準相關測試，記 `[紀錄] 步驟 N、M 平行批次合併驗證：<結果>`。若單步過但合併失敗，記 `[錯誤 來源：agent 分類：流程]` 與偏離紀錄，單獨重派後面步驟，之後全改依序。
 5. **依編號逐一第 3、4 拍**：記 `[完成]`／`[證據]`（證據自動附工作樹指紋，之後任何改檔都讓全部證據過期，階段 6 在最後一次改檔後重跑全部標準），只 `git add <該步檔案>` 再 `git commit -m "wip: 步驟 N …"`（`commit=off` 略過），各輸出一行回報。
@@ -53,7 +55,7 @@
 <!-- when: tier=medium,high -->
 ## 審查後的修正（階段 7 回來）
 
-1. **拍快照**：整批修正前跑 `log.js --snapshot <批次標籤> --note "<意見摘要>"`；同批分多次修改時，每次前再拍子快照（如 `r1-p1`、`r1-p2`）。
+1. **改檔前先拍快照**（改完才拍，`--diff-check` 看不到先前的改動）：整批修正前跑 `log.js --snapshot <批次標籤> --note "<意見摘要>"`；同批分多次修改時，每次前再拍子快照（如 `r1-p1`、`r1-p2`）。
 <!-- /when -->
 <!-- when: tier=medium,high use_implementer=on -->
 2. **合併去重派工**：高風險 verifier 與 reviewer 意見合併去重（同一問題只派一次，通過後兩邊各記修正行）；改同批檔案可併派，互不相干分開派。用 `log.js --prompt implementer --fix "<意見>" --files "<檔>" --verify "<驗證>"`（多條意見各帶一次 `--fix`；輸出照「呼叫 implementer」第 2 點原樣當 prompt；重派帶 `--tried`，失敗計數另起滿 3 次 `--set 狀態=待使用者 --set "下一步=使用者決定如何處理審查意見"`）。minor 預設記下，要修的併進同批。

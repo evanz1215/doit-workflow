@@ -5,7 +5,7 @@
 四項全部成立才能設完成：
 1. 每條驗收標準都有最後改檔後記的 `[證據 標準N]`（計畫註明需使用者手動確認的可用 `[未驗證 標準N]`）。驗證會產生的檔（如 `.claude/launch.json`、dev server 輸出）先加進忽略或在記證據前產生。
 2. 基準檢查無新失敗。
-3. 審查無未處理 blocker／major 且已完成必要重審（低風險無此項；中看 reviewer；高看兩者）。
+3. 審查無未處理 blocker／major 且已完成必要重審，派工後沒再改檔（只新增測試的不重審除外）（低風險無此項；中看 reviewer；高看兩者）。
 4. `git status --porcelain` 與 `git diff --stat <起始SHA>` 皆無計畫外檔案變更。
 
 門檻通過後先跑：
@@ -25,6 +25,11 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/log.js" --set 狀態=完成 --set "下一步=�
 **交付 commit 失敗**（如 pre-commit hook 報錯）不要留在「完成」：
 1. `--set 狀態=待審查 --set "下一步=修交付 commit 失敗：<原因>"` 並記 `[錯誤 來源：… 分類：…]`。
 2. 修掉原因；有改檔（含 hook 自動改）就重跑全部驗收標準並重記證據。
+<!-- /when -->
+<!-- when: commit=on tier=medium,high -->
+   - 改了檔還要全量重審：記 `[紀錄] 重審：reviewer`（高風險 `verifier、reviewer`）→ 不帶 `--rereview` 重新 `log.js --prompt reviewer`（高風險先 verifier 再 reviewer，依序跑）並派工 → 有新結論才能完成。當時沒有快照可比，所以審全部變更；不算修正輪數。
+<!-- /when -->
+<!-- when: commit=on -->
 3. 重查完成門檻 → `--set 狀態=完成 --set "下一步=無（已完成）"` → 另一次呼叫重做交付 commit；修不了停在「待審查」用卡片回報。
 <!-- /when -->
 

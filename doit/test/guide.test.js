@@ -71,6 +71,9 @@ const revHigh = runLog(['--guide', 'review'], repo, 'G');
 check('高風險 review 含 plan-critic 與平行 verifier＋reviewer，不含中風險單獨段',
   revHigh.code === 0 && revHigh.out.includes('plan-critic') && revHigh.out.includes('高風險') && !revHigh.out.includes('- **中風險**：'), revHigh.out);
 
+check('高風險 review 不含中風險例外與最後驗證失敗的處理，仍有等待規則',
+  !revHigh.out.includes('最後驗證失敗') && !revHigh.out.includes('中風險例外') && revHigh.out.includes('**等待規則**'), revHigh.out);
+
 const delHighOff = runLog(['--guide', 'delivery'], repo, 'G');
 check('commit=off 的 delivery 不含交付 commit 失敗',
   delHighOff.code === 0 && delHighOff.out.includes('不做任何 commit') && !delHighOff.out.includes('交付 commit 失敗'), delHighOff.out);
@@ -93,6 +96,11 @@ check('implementer=high 的中風險仍保留「審查後的修正」且切換�
   implMedHigh.out.includes('## 審查後的修正') &&
   implMedHigh.out.includes('主 context 直接修正') &&
   !implMedHigh.out.includes('合併去重派工'), implMedHigh.out);
+
+const revMed = runLog(['--guide', 'review'], repo, 'G');
+check('中風險 review 含等待例外與最後驗證失敗的處理（不改檔、記紀錄、[主流程] 意見、重新派工）',
+  revMed.code === 0 && ['中風險例外：', '**最後驗證失敗**：不改檔', '`[紀錄] 最後驗證失敗：標準 N <關鍵行>`', '--opinion "[主流程] <失敗內容>"', '**reviewer 受阻或通知沒來**']
+    .every((s) => revMed.out.includes(s)) && !revMed.out.includes('- **高風險**：'), revMed.out);
 
 fs.rmSync(repo, { recursive: true, force: true });
 done();
